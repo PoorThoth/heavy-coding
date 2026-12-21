@@ -6,6 +6,6 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "c8": "^8.0.0"
+    "c8": "^8.0.1"
   }
 }

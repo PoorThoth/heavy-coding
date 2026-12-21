@@ -2,6 +2,16 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.18.0 — 2026-12-22
+
+### New documentation
+
+- **docs/orchestrator-discipline.md** (bilingual): orchestrator discipline layer
+  - four hard rules: no false completion (evidence = command + rc + readback), best over fast (recommendations cite test evidence), skills fully executed (five steps, no shortcuts), self-question before completion (three questions)
+  - each rule carries a machine-verifiable criterion, not soft prose
+  - relationship to the gates: gates verify *the task was done correctly*; this layer verifies *the claim that it was done correctly is true*
+  - verified instance: a false-completion claim (three artifacts claimed, none existed) caught by readback; rules written into AGENTS.md with `test_orchestrator_rules.py` 13/13
+
 ## 1.17.0 — 2026-12-22
 
 ### New documentation

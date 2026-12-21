@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![version](https://img.shields.io/badge/version-1.17.0-orange)](https://github.com/PoorThoth/heavy-coding/releases)
+[![version](https://img.shields.io/badge/version-1.18.0-orange)](https://github.com/PoorThoth/heavy-coding/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![gates](https://img.shields.io/badge/gates-14-black)](docs/GATES.md)
 
-> **Status: `1.17.0` — stable.** The workflow has been in daily use for months; this is the first release shaped for someone else's machine. Tested mainly on Windows + Git-Bash; Linux/macOS expected, not yet verified; Node patch coverage reports available via c8. See [CHANGELOG.md](CHANGELOG.md).
+> **Status: `1.18.0` — stable.** The workflow has been in daily use for months; this is the first release shaped for someone else's machine. Tested mainly on Windows + Git-Bash; Linux/macOS expected, not yet verified; Node patch coverage reports available via c8. See [CHANGELOG.md](CHANGELOG.md).
 
 **A gate-based workflow for delegating real code changes to an AI agent — where every gate is an exit code, not a claim.**
 
@@ -120,6 +120,7 @@ Every document ships in both languages — English file is the base name, Chines
 |---|---|---|
 | Every gate, every rc | [docs/GATES.md](docs/GATES.md) | [docs/GATES.zh-CN.md](docs/GATES.zh-CN.md) |
 | Multi-agent dispatch (routing, sub-cards, gating) | [docs/multi-agent-dispatch.md](docs/multi-agent-dispatch.md) | [docs/multi-agent-dispatch.zh-CN.md](docs/multi-agent-dispatch.zh-CN.md) |
+| Orchestrator discipline (verifying own claims) | [docs/orchestrator-discipline.md](docs/orchestrator-discipline.md) | [docs/orchestrator-discipline.zh-CN.md](docs/orchestrator-discipline.zh-CN.md) |
 | The red baseline procedure | [docs/BASELINE.md](docs/BASELINE.md) | [docs/BASELINE.zh-CN.md](docs/BASELINE.zh-CN.md) |
 | 80-line runbook (light/heavy) | [skills/code-gate/SKILL.md](skills/code-gate/SKILL.md) | [skills/code-gate/SKILL.zh-CN.md](skills/code-gate/SKILL.zh-CN.md) |
 | Heavy-mode reference | [skills/grill-then-implement/SKILL.md](skills/grill-then-implement/SKILL.md) | [skills/grill-then-implement/SKILL.zh-CN.md](skills/grill-then-implement/SKILL.zh-CN.md) |

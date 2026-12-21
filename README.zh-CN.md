@@ -6,7 +6,7 @@
 [![许可](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![门禁](https://img.shields.io/badge/gates-14-black)](docs/GATES.zh-CN.md)
 
-> **当前版本 `1.0.0-beta.1` —— 首个公开测试版。** 这套工作流已经在日常开发里用了数月，这一版是第一次按「别人的机器」来打包。beta 期间命令名、参数与退出码仍可能变化。主测 Windows + Git-Bash；Linux/macOS 预期可用但未实机验证；Node 的改动行覆盖报 SKIP。变更见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> **当前版本 `1.16.0` —— 稳定版。** 这套工作流已经在日常开发里用了数月，这一版是第一次按「别人的机器」来打包。主测 Windows + Git-Bash；Linux/macOS 预期可用但未实机验证；Node 的改动行覆盖报 SKIP。变更见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 **给 AI 执行器上十四道闸的代码工作流 —— 每道闸只认退出码，不认自述。**
 

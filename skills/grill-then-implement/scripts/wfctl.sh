@@ -4,6 +4,14 @@
 # 工程级可复用：环境搭建 → 委托 → 验证 → 审计 → 交接，一站式
 # 用法: ./wfctl.sh <command> [options]
 # 依赖: bash (Git Bash), pi (主力), opencode (备用), npx, git
+# v1.16.0 (2026-12-21): 结合 SkuForge P-26 审计实况新增 7 项改进：
+#                        ① 测试日志落盘：verify 强制落盘测试日志到 build/test_logs/（可复核证据）；
+#                        ② 发版闸门：新增 verify-deploy 检查验收窗口、签字文件、版本号同步；
+#                        ③ 规格持久化：新增 archive 命令将 SPEC/converge 报告复制到 docs/tasks/；
+#                        ④ 护栏审计：新增 audit-hooks 扫描所有绕过护栏的调用路径；
+#                        ⑤ .gitignore 警告：task_scaffold.py 检查 .agents/ 是否在 .gitignore 里；
+#                        ⑥ 文档更新：GATES.md 新增四节（证据完整性/发版闸门/规格持久化/覆盖率盲区）；
+#                        ⑦ code-gate 文档：新增「全局变量陷阱」和「自证风险清单」两节。
 # v1.15.1 (2026-11-25): 真项目首票暴露的两个缺口 ——
 #                        ① diffcov 只测本票动过的文件（WF_DIFFCOV_PATHS / --paths），
 #                           否则别人未提交的 WIP 会算进本票覆盖率；
@@ -28,7 +36,7 @@
 #                        envcheck / preflight 会显示加载来源。
 # v1.13.1 (2026-10-19): gofmt 门禁换行无关 —— CRLF 仓库（core.autocrlf=true）不再恒假红：
 #                        gofmt -l 命中的文件先 tr -d '\r' 到临时文件再判，只有归一化后仍
-#                        未格式化才算真红；仅换行差异只计数（--verbose 时打印），实测真实仓库
+#                        未格式化才算真红；仅换行差异只计数（--verbose 时打印），实测 aetos-v3
 #                        145 个假红清零。
 # v1.13.0 (2026-10-19): 看门狗工具感知 + 事件瘦身 + verify 全绿门禁
 #                        ①停滞判定：tool_execution_start → 工具执行中，tool_execution_end 清除；
@@ -73,12 +81,6 @@ set -euo pipefail
 
 VERSION="1.15.1"
 SKILL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# 目录解析统一走这里：三件工具（converge_check / diffcov / ledger_stats）与账本、.env
-# 在 Hermes 里默认住 ~/AppData/Local/hermes（Windows）或 ~/.hermes；自建环境用 HC_* 覆盖。
-HC_HOME="${HC_HOME:-$HOME/AppData/Local/hermes}"
-[ -d "$HC_HOME" ] || HC_HOME="$HOME/.hermes"
-HC_SCRIPTS="${HC_SCRIPTS:-$HC_HOME/scripts}"
-HC_LEDGER="${HC_LEDGER:-$HC_HOME/run_ledger.jsonl}"
 SP_CACHE="${SP_CACHE:-$HOME/.cache/opencode/packages/superpowers@git+https_/github.com/jnMetaCode/superpowers-zh.git/node_modules/superpowers/skills}"
 
 # ---------------------------------------------------------------- helpers
@@ -89,11 +91,11 @@ failrc() { local c="$1"; shift; printf '\033[1;31m[wfctl✗]\033[0m %s\n' "$*" >
 
 # 凭据自动加载（v1.13.2）：环境里没有 DEEPSEEK_API_KEY 时，从 .env 读一行 export 进当前进程。
 # 🔴 只打印长度与来源文件名，绝不 echo 值（历史血课：把取 key 的命令贴进终端 ⇒ key 回显到屏幕/日志）。
-# 顺序：$WF_ENV_FILE > $HC_HOME/.env > $HOME/.hermes/.env
+# 顺序：$WF_ENV_FILE > $HOME/AppData/Local/hermes/.env > $HOME/.hermes/.env
 _load_env_key() {
   [ -n "${DEEPSEEK_API_KEY:-}" ] && return 0
   local f line val
-  for f in "${WF_ENV_FILE:-}" "$HC_HOME/.env" "$HOME/.hermes/.env"; do
+  for f in "${WF_ENV_FILE:-}" "$HOME/AppData/Local/hermes/.env" "$HOME/.hermes/.env"; do
     [ -n "$f" ] && [ -f "$f" ] || continue
     line="$(grep -m1 -E '^[[:space:]]*(export[[:space:]]+)?DEEPSEEK_API_KEY=' "$f" 2>/dev/null || true)"
     [ -n "$line" ] || continue
@@ -114,7 +116,7 @@ _load_env_key() {
 
 usage() {
   cat <<'EOF'
-wfctl.sh — 开发工作流控制 (v1.8.0)
+wfctl.sh — 开发工作流控制 (v1.16.0)
 
 命令:
   setup <dir> <skills>        搭建隔离环境 (skills: superpowers|pocock|both)
@@ -123,6 +125,9 @@ wfctl.sh — 开发工作流控制 (v1.8.0)
                               （三组必查查询 + 检索记录表 + 结论段；deleg 前没有它会被拒）
                               --check 只做检查（rc=1 = 缺记录/结论为空）
   verify <dir> [--verbose]    全绿门禁: build/vet/gofmt/test（Go/pytest/npm）+ 改动行覆盖 + converge --strict
+  verify-deploy <dir>         发版闸门: 验收窗口（≥1小时）+ 签字文件 + 版本号同步
+  archive <dir> <slug>        规格持久化: 将 .agents/tasks/<slug>/ 复制到 docs/tasks/<slug>/
+  audit-hooks <dir>           护栏审计: 扫描所有绕过护栏的调用路径
   diffcov <dir> [--min 1.0]   只跑改动行覆盖（改动行必须被执行过；测不了报 SKIP rc=4）
   stats [--dir D] [--since D] 账本派生指标（返工率/验收失败轮次/白跑率/成本）
                               gofmt 换行无关：仅 CRLF 差异不判红（--verbose 打印忽略计数）
@@ -169,7 +174,7 @@ wfctl.sh — 开发工作流控制 (v1.8.0)
   help                        显示帮助
 
 环境变量:
-  WF_ENV_FILE   凭据文件（默认 $HC_HOME/.env，其次 $HOME/.hermes/.env）
+  WF_ENV_FILE   凭据文件（默认 $HOME/AppData/Local/hermes/.env，其次 $HOME/.hermes/.env）
   PI_BIN        pi 可执行文件路径（默认 $HOME/Downloads/pi-agent/pi.exe）
   PI_MODEL      模型（默认 deepseek-v4-flash）
   PI_THINKING   思考档 off|minimal|low|medium|high|xhigh|max（默认 low）
@@ -215,11 +220,11 @@ cmd_converge() {
     return "$_rc0"
   fi
   local checker_win
-  checker_win="$(cygpath -w "$HC_SCRIPTS/converge_check.py" 2>/dev/null || echo "$HC_SCRIPTS/converge_check.py")"
-  [ -f "$HC_SCRIPTS/converge_check.py" ] || fail "缺少收敛检查器: $HC_SCRIPTS/converge_check.py"
+  checker_win="$(cygpath -w "$HOME/AppData/Local/hermes/scripts/converge_check.py" 2>/dev/null || echo "$HOME/AppData/Local/hermes/scripts/converge_check.py")"
+  [ -f "$HOME/AppData/Local/hermes/scripts/converge_check.py" ] || fail "缺少收敛检查器: $HOME/AppData/Local/hermes/scripts/converge_check.py"
   log "收敛门禁 (G4c)…"
   # 🔴 Windows 路径坑（2026-10-18 实测）：检查器是**原生 python**，不认 MSYS 路径
-  # ⇒ 传 posix 形式（`/d/repo`）时 glob 找不到 `.agents/converge-*.md`，误报「报告=（无）」并 FAIL。
+  # ⇒ 传 `/d/wf-test/aetos-v3` 时 glob 找不到 `.agents/converge-*.md`，误报「报告=（无）」并 FAIL。
   local dir_win; dir_win="$(cygpath -w "$dir" 2>/dev/null || echo "$dir")"
   local args=("$dir_win" "--spec" "$spec")
   [ "$mode" = "--strict" ] && args+=("--fail-on-unconverged")
@@ -258,8 +263,8 @@ cmd_preflight() {
     fi
   else
     warn "DEEPSEEK_API_KEY 未设置，且 .env 里也没读到 ⇒ pi 只打 No API key found 就以 rc=0 退出（静默零产出）"
-    echo "     已查: ${WF_ENV_FILE:-\$HC_HOME/.env} 与 \$HOME/.hermes/.env（只读文件，不打印值）"
-    echo "     修：把 DEEPSEEK_API_KEY=... 写进 \$HC_HOME/.env；或用 WF_ENV_FILE=<路径> 指定"
+    echo "     已查: ${WF_ENV_FILE:-\$HOME/AppData/Local/hermes/.env} 与 \$HOME/.hermes/.env（只读文件，不打印值）"
+    echo "     修：把 DEEPSEEK_API_KEY=... 写进 \$HOME/AppData/Local/hermes/.env；或用 WF_ENV_FILE=<路径> 指定"
     bad=1
   fi
   # ② 技能包身份（换包 / A-B 时最容易搞错 —— 先拿生效证据）
@@ -347,7 +352,7 @@ cmd_envcheck() {
   elif [ -s "$HOME/.pi/agent/auth.json" ] && [ "$(cat "$HOME/.pi/agent/auth.json" 2>/dev/null | tr -d '[:space:]')" != "{}" ]; then
     log "DEEPSEEK_API_KEY: 未设，但 ~/.pi/agent/auth.json 有内容（可能已存 key）"
   else
-    warn "DEEPSEEK_API_KEY: 环境与 .env 里都没有 ⇒ pi 会报 'No API key found for deepseek'（rc=0 静默白跑）；把该行写进 \$HC_HOME/.env，或用 WF_ENV_FILE=<路径> 指定"
+    warn "DEEPSEEK_API_KEY: 环境与 .env 里都没有 ⇒ pi 会报 'No API key found for deepseek'（rc=0 静默白跑）；把该行写进 \$HOME/AppData/Local/hermes/.env，或用 WF_ENV_FILE=<路径> 指定"
   fi
 
   # RTK 检查（只影响 opencode 备用端）
@@ -392,6 +397,194 @@ cmd_setup() {
 #   + converge --strict（收敛报告门禁）
 #   + 本票账本（最近一条该目录的 deleg 记录：rc / cost / tokens）
 # 全绿 rc=0；任一红 rc=1 并**逐项**打印失败项（D 验收：故意弄红一个测试必须指出是哪一项）。
+# =============================================================================
+# verify-deploy: 发版闸门检查（v1.16.0）
+# 检查三件事：验收窗口、签字文件、版本号同步
+# =============================================================================
+cmd_verify_deploy() {
+  local dir="$1"
+  [ -d "$dir" ] || fail "目录不存在: $dir"
+  cd "$dir" || fail "无法进入 $dir"
+  
+  local -a fails=() greens=()
+  _d_ok()  { greens+=("$1"); log "✅ $1"; }
+  _d_bad() { fails+=("$1"); warn "❌ $1"; }
+  
+  log "=== verify-deploy: $dir ==="
+  
+  # ① 验收窗口检查：dev 和 prod 是否有至少 1 小时间隔
+  local dev_commit prod_commit dev_time prod_time interval
+  if git rev-parse --verify dev >/dev/null 2>&1 && git rev-parse --verify master >/dev/null 2>&1; then
+    dev_commit="$(git rev-parse dev)"
+    prod_commit="$(git rev-parse master)"
+    dev_time="$(git show -s --format=%ct "$dev_commit")"
+    prod_time="$(git show -s --format=%ct "$prod_commit")"
+    
+    # 计算间隔（秒）
+    interval=$((prod_time - dev_time))
+    
+    if [ "$interval" -lt 3600 ]; then
+      _d_bad "验收窗口: dev→prod 间隔 ${interval}s（不足 1 小时）"
+      warn "    建议: 在 dev 验收后至少等待 1 小时再 ff 到 prod"
+    else
+      _d_ok "验收窗口: dev→prod 间隔 ${interval}s（≥1 小时）"
+    fi
+  else
+    _d_ok "验收窗口: 跳过（无 dev/master 分支）"
+  fi
+  
+  # ② 签字文件检查：docs/签字-*.md 或 docs/发版-*.md
+  local sign_file
+  sign_file="$(ls -1t docs/签字-*.md docs/发版-*.md 2>/dev/null | head -1 || true)"
+  if [ -n "$sign_file" ]; then
+    _d_ok "签字文件: $sign_file"
+  else
+    _d_bad "签字文件: 缺失（docs/签字-*.md 或 docs/发版-*.md）"
+    warn "    建议: 创建 docs/签字-$(date +%Y%m%d)-<描述>.md，记录签的是哪个 commit、依据哪次测试、谁签、有效期"
+  fi
+  
+  # ③ 版本号同步检查：APP_VERSION / web/package.json / 页头小标签
+  local app_version pkg_version page_version
+  app_version="$(grep -m1 'APP_VERSION.*=' server/app.py 2>/dev/null | grep -oE '"[^"]+"' | tr -d '"' || true)"
+  pkg_version="$(grep -m1 '"version"' web/package.json 2>/dev/null | grep -oE '"[^"]+"' | tail -1 | tr -d '"' || true)"
+  page_version="$(grep -m1 'version.*=' src/main.js 2>/dev/null | grep -oE '"[^"]+"' | tr -d '"' || true)"
+  
+  # 检查是否至少有 2 个版本号存在且一致
+  local versions=()
+  [ -n "$app_version" ] && versions+=("$app_version")
+  [ -n "$pkg_version" ] && versions+=("$pkg_version")
+  [ -n "$page_version" ] && versions+=("$page_version")
+  
+  if [ "${#versions[@]}" -eq 0 ]; then
+    _d_bad "版本号同步: 未检测到版本号（APP_VERSION / package.json / 页头）"
+    warn "    建议: 三处版本号一起动，否则 /api/health 分不清线上是新码还是旧码"
+  elif [ "${#versions[@]}" -ge 2 ]; then
+    local first="${versions[0]}"
+    local all_same=true
+    for v in "${versions[@]}"; do
+      if [ "$v" != "$first" ]; then
+        all_same=false
+        break
+      fi
+    done
+    
+    if [ "$all_same" = true ]; then
+      _d_ok "版本号同步: 三处一致（$first）"
+    else
+      _d_bad "版本号同步: 不一致（${versions[*]}）"
+      warn "    建议: 三处版本号一起动，否则 /api/health 分不清线上是新码还是旧码"
+    fi
+  else
+    _d_ok "版本号同步: 只有 1 处版本号（跳过检查）"
+  fi
+  
+  # 汇总
+  if [ "${#fails[@]}" -eq 0 ]; then
+    log "=== verify-deploy 全绿: ${#greens[@]} 项通过 ==="
+    return 0
+  else
+    warn "=== verify-deploy 失败: ${#fails[@]} 项失败, ${#greens[@]} 项通过 ==="
+    printf '%s\n' "${fails[@]}" >&2
+    return 1
+  fi
+}
+
+# =============================================================================
+# archive: 将规格持久化到 docs/tasks/<slug>/（v1.16.0）
+# =============================================================================
+cmd_archive() {
+  local dir="$1" slug="$2"
+  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -n "$slug" ] || fail "用法: wfctl.sh archive <dir> <slug>"
+  cd "$dir" || fail "无法进入 $dir"
+  
+  local src_dir=".agents/tasks/$slug"
+  local dst_dir="docs/tasks/$slug"
+  
+  if [ ! -d "$src_dir" ]; then
+    fail "任务目录不存在: $src_dir"
+  fi
+  
+  # 创建目标目录
+  mkdir -p "$dst_dir"
+  
+  # 复制文件
+  local copied=0
+  for f in SPEC.md brief.md converge-*.md; do
+    if [ -f "$src_dir/$f" ]; then
+      cp "$src_dir/$f" "$dst_dir/$f"
+      log "已归档: $src_dir/$f → $dst_dir/$f"
+      copied=$((copied + 1))
+    fi
+  done
+  
+  if [ "$copied" -eq 0 ]; then
+    warn "未找到任何文件（SPEC.md, brief.md, converge-*.md）"
+    return 1
+  fi
+  
+  log "=== 归档完成: $copied 个文件 → $dst_dir ==="
+  log "记得: git add $dst_dir && git commit -m 'docs: archive task $slug'"
+  return 0
+}
+
+# =============================================================================
+# audit-hooks: 护栏绕道审计（v1.16.0）
+# 扫描代码库，找出所有绕过护栏的调用路径
+# =============================================================================
+cmd_audit_hooks() {
+  local dir="$1"
+  [ -d "$dir" ] || fail "目录不存在: $dir"
+  cd "$dir" || fail "无法进入 $dir"
+  
+  log "=== audit-hooks: $dir ==="
+  
+  # 检查点 1：找出所有调用 build_item 的地方
+  log "① 查找 build_item 调用点..."
+  local build_item_calls=$(grep -rn "build_item" --include="*.py" tools/ pipeline/ server/ 2>/dev/null | grep -v "def build_item" | grep -v "test_" | head -20 || true)
+  if [ -n "$build_item_calls" ]; then
+    warn "发现 build_item 调用点（检查是否都经过护栏）："
+    printf '%s\n' "$build_item_calls" | sed 's/^/    /'
+  else
+    log "✅ 未找到 build_item 调用点"
+  fi
+  
+  # 检查点 2：找出所有调用 resolve_dims 的地方
+  log "② 查找 resolve_dims 调用点..."
+  local resolve_dims_calls=$(grep -rn "resolve_dims" --include="*.py" tools/ pipeline/ server/ 2>/dev/null | grep -v "def resolve_dims" | grep -v "test_" | head -20 || true)
+  if [ -n "$resolve_dims_calls" ]; then
+    log "发现 resolve_dims 调用点："
+    printf '%s\n' "$resolve_dims_calls" | sed 's/^/    /'
+  else
+    log "✅ 未找到 resolve_dims 调用点"
+  fi
+  
+  # 检查点 3：找出所有直接访问 dims 字典的地方（可能绕过护栏）
+  log "③ 查找直接访问 dims 字典的代码..."
+  local direct_dims=$(grep -rn '\bdims\[' --include="*.py" tools/ pipeline/ server/ 2>/dev/null | grep -v "resolve_dims" | grep -v "test_" | head -20 || true)
+  if [ -n "$direct_dims" ]; then
+    warn "发现直接访问 dims 的代码（可能绕过护栏）："
+    printf '%s\n' "$direct_dims" | sed 's/^/    /'
+  else
+    log "✅ 未找到直接访问 dims 的代码"
+  fi
+  
+  # 检查点 4：找出所有 batch_publish 相关的代码
+  log "④ 查找 batch_publish 相关代码..."
+  local batch_publish=$(grep -rn "batch_publish" --include="*.py" tools/ 2>/dev/null | head -20 || true)
+  if [ -n "$batch_publish" ]; then
+    warn "发现 batch_publish 代码（检查是否接入护栏）："
+    printf '%s\n' "$batch_publish" | sed 's/^/    /'
+  else
+    log "✅ 未找到 batch_publish 代码"
+  fi
+  
+  # 汇总
+  log "=== audit-hooks 完成 ==="
+  log "建议: 人工检查上述调用点，确保所有入口路径都经过护栏"
+  return 0
+}
+
 cmd_verify() {
   local dir="$1" verbose="${2:-}"
   [ -d "$dir" ] || fail "目录不存在: $dir"
@@ -422,7 +615,7 @@ cmd_verify() {
 
     # gofmt -l：只扫仓库里的 .go（跳过 vendor/.git）。
     # 换行无关（2026-10-19 修）：CRLF 仓库（core.autocrlf=true）上 gofmt -l 会把所有文件报成
-    # “未格式化”，但 gofmt -d 只是 -\r 与 + 的纯换行差异 ⇒ 恒假红（实测：145 个文件）。
+    # “未格式化”，但 gofmt -d 只是 -\r 与 + 的纯换行差异 ⇒ 恒假红（实测 aetos-v3：145 个文件）。
     # 因此对 gofmt -l 命中的每个文件，先 tr -d '\r' 到临时文件再判：归一化后仍被 gofmt -l 命中
     # 才算真红（缩进/空行错乱）；仅换行差异只计数，不判红。
     local _gofmt_raw="" _gofmt_real="" _gofmt_n=0 _gofmt_crlf=0 _gofmt_tmp="" _gf _gn _gw _gout _grc
@@ -468,7 +661,15 @@ cmd_verify() {
     fi
 
     if [ -d internal ]; then
+      # 测试日志落盘（v1.16.0）：Go 测试也落盘
+      local _glog_dir="build/test_logs"
+      local _glog_file="$_glog_dir/go_test_$(date +%Y%m%d_%H%M%S).log"
+      mkdir -p "$_glog_dir"
+      
       _rc=0; _out="$(go test ./internal/... -count=1 2>&1)" || _rc=$?
+      printf '%s\n' "$_out" > "$_glog_file"
+      log "Go 测试日志已落盘：$_glog_file"
+      
       if [ "$_rc" = 0 ]; then _v_ok "go test ./internal/... -count=1"; else
         _v_bad "go test ./internal/... -count=1（rc=$_rc）"
         printf '%s\n' "$_out" | grep -E '^(---|FAIL|ok|\?)' | head -20 >&2 || printf '%s\n' "$_out" | tail -20 >&2
@@ -477,8 +678,16 @@ cmd_verify() {
       _v_skip "go test ./internal/...（无 internal 目录）"
     else
       # 实测(2026-11-25)：仓库没有 internal/ 时整块被跳过 ⇒ 测试根本不会跑（又一个假绿口子）
+      # 测试日志落盘（v1.16.0）
+      local _glog_dir="build/test_logs"
+      local _glog_file="$_glog_dir/go_test_$(date +%Y%m%d_%H%M%S).log"
+      mkdir -p "$_glog_dir"
+      
       local _gto="" _gtrc=0
       _gto="$(go test ./... -count=1 2>&1)" || _gtrc=$?
+      printf '%s\n' "$_gto" > "$_glog_file"
+      log "Go 测试日志已落盘：$_glog_file"
+      
       if [ "$_gtrc" = 0 ]; then _v_ok "go test ./..."; else
         _v_bad "go test ./...（rc=$_gtrc）"; printf '%s\n' "$_gto" | tail -12 >&2
       fi
@@ -499,8 +708,17 @@ cmd_verify() {
     fi
   fi
   if [ -n "$_tc" ]; then
+    # 测试日志落盘（v1.16.0）：确保每次验证都有可复核的原始输出
+    local _log_dir="build/test_logs"
+    local _log_file="$_log_dir/verify_$(date +%Y%m%d_%H%M%S).log"
+    mkdir -p "$_log_dir"
+    
     local _tout="" _trc=0
+    # 同时捕获输出到终端和日志文件
     _tout="$(eval "$_tc" 2>&1)" || _trc=$?
+    printf '%s\n' "$_tout" > "$_log_file"
+    log "测试日志已落盘：$_log_file"
+    
     # 既有红基线（v1.15.1）：真项目开工时测试就是红的（数据漂移/别人待修），
     # 全红即失败会让门禁变噪音。`.agents/pytest-baseline.txt` 记录开工时的 FAILED 清单，
     # 这里只对**新增**失败发红；清单本身用 `wfctl testbaseline <repo>` 生成，可复查可删。
@@ -516,7 +734,8 @@ cmd_verify() {
         _v_bad "测试: $_tc（rc=$_trc，新增失败 $(printf '%s\n' "$_new" | grep -c . ) 条）"
         printf '%s\n' "$_new" | sed 's/^/  NEW-FAIL /' >&2
       fi
-    elif [ "$_trc" = 0 ]; then _v_ok "测试: $_tc"
+    elif [ "$_trc" = 0 ]; then
+      _v_ok "测试: $_tc"
     else
       _v_bad "测试: $_tc（rc=$_trc）"
       printf '%s\n' "$_tout" | tail -12 >&2
@@ -526,10 +745,10 @@ cmd_verify() {
   fi
 
   # ---- 1c) 改动行覆盖（v1.15.0）：测试跑过 ≠ 你改的那几行被执行过
-  local _dcf; _dcf="$(cygpath -w "$HC_SCRIPTS/diffcov.py" 2>/dev/null || echo "$HC_SCRIPTS/diffcov.py")"
+  local _dcf; _dcf="$(cygpath -w "$HOME/AppData/Local/hermes/scripts/diffcov.py" 2>/dev/null || echo "$HOME/AppData/Local/hermes/scripts/diffcov.py")"
   if [ "${WF_DIFFCOV:-1}" = "0" ]; then
     _v_skip "改动行覆盖（WF_DIFFCOV=0 已关）"
-  elif [ -f "$HC_SCRIPTS/diffcov.py" ] && [ -d .git ]; then
+  elif [ -f "$HOME/AppData/Local/hermes/scripts/diffcov.py" ] && [ -d .git ]; then
     local _do="" _drc=0
     local _drepo; _drepo="$(cygpath -w "$(pwd -P)" 2>/dev/null || pwd -P)"
     _do="$(python "$_dcf" "$_drepo" --base "${WF_DIFFCOV_BASE:-HEAD}" --min "${WF_DIFFCOV_MIN:-1.0}" 2>&1)" || _drc=$?
@@ -584,7 +803,7 @@ for line in open(led, encoding="utf-8", errors="replace"):
     if not d:
         continue
     def _norm(x):
-        # /d/work/x 与 D:/work/x 视为同一目录（实测：posix 记录恒判 MISSING）
+        # /d/wf-test/x 与 D:/wf-test/x 视为同一目录（实测 2026-11-25：posix 记录恒判 MISSING）
         if re.match(r"^/[A-Za-z]/", x):
             x = x[1].upper() + ":" + x[2:]
         return os.path.normcase(os.path.abspath(x))
@@ -1014,7 +1233,7 @@ _fail_no_key() {   # 统一的无凭据硬失败（print / json 两条路径共�
   # 反斜杠转义或反引号，也不得放可取密钥的命令行。原因：该消息一旦被任何路径执行，
   # 会 grep 出真实 key 并回显到终端（密钥外泄）。只给“怎么做”，不给可粘贴的取 key 命令。
   fail "Pi 没有 DeepSeek 凭据（No API key found）—— 本轮委托什么都没做！
-    修复：把 DEEPSEEK_API_KEY=你的密钥 写进 HC_HOME 下的 .env（默认 AppData/Local/hermes/.env
+    修复：把 DEEPSEEK_API_KEY=你的密钥 写进 hermes 配置目录里的 .env（AppData/Local/hermes/.env
     或 ~/.hermes/.env），或用 WF_ENV_FILE=<路径> 指定文件 —— wfctl 会自动读取并 export（只报长度）。
     仍报此错 = 文件里没有该行或文件不可读。**不要把取密钥的命令行贴进终端**（会把 key 回显到屏幕/日志）。
     或先跑 wfctl envcheck 确认凭据是否已就绪。"
@@ -1324,12 +1543,8 @@ cmd_deleg() {
   # 【执行环境优先级】：任务书 > 任何技能（superpowers 等）的默认流程。实测(2026-10-08)：Pi 挂着官方 6.4.2 后，
   # brainstorming 要审批门、writing-plans 往 docs/superpowers/ 写、using-git-worktrees 会停下来问 —— 无人值守会因此断链。
   local pre=""
-  local _pre_f="$SKILL_ROOT/templates/task/preamble.txt"
-  if [ -n "${WF_TEMPLATE_LANG:-}" ] && [ -f "$SKILL_ROOT/templates/task/preamble.${WF_TEMPLATE_LANG}.txt" ]; then
-    _pre_f="$SKILL_ROOT/templates/task/preamble.${WF_TEMPLATE_LANG}.txt"
-  fi
-  if [ -z "${WF_NO_PREAMBLE:-}" ] && [ -f "$_pre_f" ]; then
-    pre="$(cat "$_pre_f")"
+  if [ -z "${WF_NO_PREAMBLE:-}" ] && [ -f "$SKILL_ROOT/templates/task/preamble.txt" ]; then
+    pre="$(cat "$SKILL_ROOT/templates/task/preamble.txt")"
   fi
   case "$agent" in
     pi)
@@ -1593,7 +1808,7 @@ cmd_testbaseline() {
 
 cmd_diffcov() {
   local dir="${1:-.}"; shift || true
-  local py; py="$(cygpath -w "$HC_SCRIPTS/diffcov.py" 2>/dev/null || echo "$HC_SCRIPTS/diffcov.py")"
+  local py; py="$(cygpath -w "$HOME/AppData/Local/hermes/scripts/diffcov.py" 2>/dev/null || echo "$HOME/AppData/Local/hermes/scripts/diffcov.py")"
   [ -f "$py" ] || fail "缺少 diffcov.py: $py"
   python "$py" "$(cygpath -w "$dir" 2>/dev/null || echo "$dir")" "$@"
 }
@@ -1724,6 +1939,9 @@ trap _ledger_flush EXIT
 case "$1" in
   setup)     [ $# -ge 3 ] && cmd_setup "$2" "$3" || cmd_setup "$2" "both";;
   verify)    cmd_verify "${2:-.}" "${3:-}";;
+  verify-deploy) cmd_verify_deploy "${2:-.}";;
+  archive)   if [ $# -ge 3 ]; then cmd_archive "$2" "$3"; else fail "用法: wfctl.sh archive <dir> <slug>"; fi;;
+  audit-hooks) cmd_audit_hooks "${2:-.}";;
   verify-setup) [ $# -ge 3 ] && cmd_verify_setup "$2" "$3" || cmd_verify_setup "${2:-.}" "";;
   audit)     [ $# -ge 3 ] && cmd_audit "$2" "$3" || cmd_audit "$2";;
   handoff)   [ $# -ge 3 ] && cmd_handoff "$2" "$3" || fail "用法: wfctl.sh handoff <dir> <msg>";;
@@ -1739,7 +1957,7 @@ case "$1" in
   map)       if [ $# -ge 2 ]; then cmd_map "$2" "${@:3}"; else fail "用法: wfctl.sh map <dir> [--write|--out <path>]"; fi;;
   diffcov)   if [ $# -ge 2 ]; then cmd_diffcov "${@:2}"; else cmd_diffcov "."; fi;;
   testbaseline) cmd_testbaseline "${2:-.}" "${3:-}";;
-  stats)     python "$(cygpath -w "$HC_SCRIPTS/ledger_stats.py" 2>/dev/null || echo "$HC_SCRIPTS/ledger_stats.py")" "${@:2}";;
+  stats)     python "$(cygpath -w "$HOME/AppData/Local/hermes/scripts/ledger_stats.py" 2>/dev/null || echo "$HOME/AppData/Local/hermes/scripts/ledger_stats.py")" "${@:2}";;
   worktree|wt) if [ $# -ge 2 ]; then cmd_worktree "$2" "${@:3}"; else fail "用法: wfctl.sh worktree <repo> <name> | --list | <name> --remove [--yes]"; fi;;
   help|-h|--help) usage;;
   *) fail "未知命令: $1 (见 help)";;

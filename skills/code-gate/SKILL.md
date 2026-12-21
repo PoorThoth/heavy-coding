@@ -1,82 +1,314 @@
 ---
 name: code-gate
-description: "Use when changing code/fixing bugs/delivering: pick light or heavy mode first, accept exit codes only."
-version: 1.0.2
-author: Heavy Coding
+description: "Use when 改代码/修bug/交付:先定轻或重模式，只认退出码证据。"
+version: 1.0.1
+author: Hermes Agent
 license: MIT
+platforms: [windows]
 triggers:
-  - change code
-  - write code
-  - fix bug
-  - commit
-  - refactor
-  - deliver code
+  - 改代码
+  - 写代码
+  - 修bug
+  - 提交
+  - 重构
+  - 交付代码
 metadata:
-  heavy-coding:
+  hermes:
     tags: [workflow, gate, exit-code, delegation]
-    related: [grill-then-implement, docs/GATES.md]
+    related_skills: [grill-then-implement, verified-fix-delivery, subagent-dispatch, test-driven-development]
 ---
 
-# Entry point for any code change (runbook) · 30 seconds to pick a mode → hand back an exit code
-English · [简体中文](SKILL.zh-CN.md) ｜ Full gate spec: `docs/GATES.md`
+# 代码改动入口（runbook）· 30 秒定模式 → 给退出码；规范在 grill-then-implement（640 行参考），来龙去脉见 references/gate-adoption.md
 
 ## When to Use
 
-Before touching any repo file / adding a feature / fixing a bug / batch-editing data / delivering code. Picking the mode is not optional.
+改仓库文件 / 加功能 / 修 bug / 批量改数据 / 交付代码 —— 任何一次改动之前。定模式不许跳过。
 
-## Step 0: pick the mode
+## 第 0 步：定模式
 
-| Condition (all must hold) | Mode |
+🔴 **常驻服务 / 会影响线上产能的仓库（SkuForge、aetos 这一类）默认重模式**，不再逐票讨论轻/重——用户对这个口径的要求就是「大型项目开发都走重模式」。轻模式只留给真正的单文件小改（改文案、改一个常量、加一条只读接口）。判断卡住时一律往上选：**重模式的成本远小于「事后补证」的成本**。
+
+最容易误判成轻模式的形状是「顺手把几个同类小缺陷一起修」：一次动 6 个模块、其中一个是闸门本体，就已经是重；「闸门/检查器 + 多个调用点」的组合，一开始就按重走。
+
+| 条件（全满足） | 模式 |
 |---|---|
-| one file or one module · no schema change · no money · no deploy · one ticket finishes it | **Light** |
-| ≥3 modules / database / money / production / cannot finish in one ticket | **Heavy** |
+| 单文件或单模块 · 不动库表 · 不动钱 · 不部署 · 一票跑完 | **轻** |
+| 跨 ≥3 模块 / 动数据库 / 动钱 / 动生产 / 一票跑不完 | **重** |
 
-If you cannot tell → go heavy. State the mode in your first line so the user can interrupt.
+说不清 → 按重走。回复里先写一行「模式：轻/重」，用户能当场打断。
 
-**Changing a gate, checker or template ⇒ always heavy.** It affects every later ticket; it is not "a one-line change". Such a change cannot be certified by the very gate it modifies: prove it in a sandbox with red evidence both ways (red → fix → green) and hand over an "injected failure → actual rc" table.
+**改门禁/检查器/模板本身 ⇒ 一律按重走**（它影响后续每一票，不是「只改一行」）；这类改动不能用自己的门禁自证，必须去沙盒用红证据双向验证（红→修→红转绿），并给「注入 → 实际 rc」对照表。
 
-## Light mode
+**闸门判定只许用「生产真正会用的值」做生死判断**：如果判据输入是估算值（默认倍率、模板价、均价），先把生产路径读一遍，看它实际拿什么数落盘/下单；用估算值判死会成批误杀，正确做法是——判定层只报警（`warn` + 「至少要做到 X」），把硬拦截挪到**真正设定该值的那一刻**（下单/定价/写库前的那个函数），并在那里 fail-closed。给用户选项时先跑一遍影响面（如「330 份产物里 101 份会被拦」），别拿「更严格」当理由直接收紧。
 
-```bash
-cd <repo> && git status --porcelain          # ① baseline: only start from a known state
-<edit code>                                   # ② one thing at a time
-go test ./... -count=1 > /tmp/t.log 2>&1; echo RC=$?   # ③ tests (Python: pytest -q, Node: npm test; never pipe)
-git add -A && git commit -m "<what changed, why>"
-```
+**用户给的前置条件当硬约束执行**：像「等配额窗口到了再抓」「别在高峰期重启」这类附带条件，按硬约束走并留证——把等待过程打进交付（`rest_seconds 178→118→58→0` 再动手），不要为了快一点提前闯；闯一次撞限流/滑块，恢复成本比等窗口高得多。
 
-- **Green tests ≠ wired up.** Read back the target line (`file:line`) and confirm the caller actually calls it. Report rc directly (`cmd > log 2>&1; echo $?`), never the rc of a pipeline tail.
-
-## Heavy mode (7 commands) · dual track = spec axis `converge --strict` ∥ standards axis with an independent reviewer (running one is not a dual track)
+## 轻模式
 
 ```bash
-WF=$HC_HOME/skills/software-development/grill-then-implement/scripts/wfctl.sh
-bash $WF preflight <repo>                     # ① executor ready (executor binary / key / repo state)
-bash $WF task <repo> <slug> "<goal>"          # ② scaffold .agents/tasks/<slug>/{SPEC.md,brief.md}
-# ③ write the SPEC: one `- **CRn**` per requirement + a **[test: file::case]** pointer
-#    (converge really runs that case; missing pointer ⇒ rc=2; untestable ⇒ [test: n/a: reason ≥8 chars])
-#    write the brief: five sections + a line starting `实测事实:` (observed facts) + `expect:`
-bash $WF lookup <repo> "<question>" --slug <slug>   # ④ recorded prior-art search (delegation is refused without it)
-bash $WF deleg <repo> .agents/tasks/<slug>/brief.md # ⑤ delegate; read the rc
-bash $WF converge <repo> .agents/tasks/<slug>/SPEC.md --strict   # ⑥ convergence
-bash $WF verify <repo>    # ⑦ accept: tests (Go/pytest/npm) + patch coverage + converge + ledger
-bash $WF diffcov <repo> · stats --since <date>   # patch coverage (default 100%, unmeasurable → SKIP rc=4) · ledger metrics
+cd <repo> && git status --porcelain          # ① 基线：干净才动手
+<改代码>                                      # ② 一次只做一件事
+go test ./... -count=1 > /tmp/t.log 2>&1; echo RC=$?   # ③ 测试（Go；Python 用 pytest -q、Node 用 npm test，别串管道）
+git add -A && git commit -m "<改了什么，为什么>"
 ```
 
-**On the first ticket in a real repo, do two things first:** `bash $WF testbaseline <repo> "pytest -q"` pins the **known-red baseline** (afterwards only new failures fail, and the report says "rc=1, all of them recorded reds"); `export WF_DIFFCOV_PATHS=<this ticket's files>` scopes coverage to this ticket (`git diff HEAD` picks up other people's uncommitted work and dilutes the number into noise). Language pitfalls (Go module paths / Python interpreter and settrace cost / exemption lists) are in `docs/BASELINE.md`.
+- **测试绿 ≠ 接线通**：回读目标行（`文件:行`）确认调用方真调到；rc 要直给（`cmd > log 2>&1; echo $?`，别用 `| tail` 取管道末端 rc）。
+- **用 Python 脚本做「切片替换」前必须断言切片非空且原文在文件里，断言放在写盘之前**：
+  `t[t.index(A):t.index(B)]` 在 A 位于 B 之后时返回空串，而 `t.replace("", new, 1)` 会**把 new 插到文件第 0 字节**
+  （表现是 `<script setup>` 前面多出一段裸 JS，构建报语法错）；更坏的是先 `write_text` 后 `assert` ⇒ 断言失败时文件已经被写坏。
+  铁律：先 `assert old and old in t`，再切片，最后才写盘。已经写坏了就用 `git checkout -- <file>` 回真基线重做，
+  不要在残缺文件上继续打补丁（那只会多叠一层猜测）。
+- 🔴 **批量 `replace` 可能插出重复关键字，而它的报错会拖到下一次重启**：把 `text=True)` 全局换成
+  `text=True, encoding="utf-8")` 时，已经写过的调用会变成 `encoding=…, encoding=…` ⇒
+  `SyntaxError: keyword argument repeated`。这个错**不在改的那一刻报**（文件只是躺着），要等下一次进程启起来才炸——
+  常驻循环能带着坏文件继续跑几小时，直到某次重启再也不起来。铁律：脚本级 `replace` 之后立刻
+  `py_compile.compile(path, doraise=True)`（或 `python -m py_compile <file>`），rc≠0 就当场修；
+  改常驻脚本时还要顺手重启一次验“它真能起”，不要只做语法检查。
 
-| rc | Meaning | What to do |
+- 🔴 **用 `def` 行当替换锚点时，`new_string` 必须把完整函数签名重新写回去**：把 `def f(...):` 当 old_string、
+  new_string 只写新函数体，原函数头就被吃掉了，旧函数体挂在下面 ⇒ 要么 `SyntaxError`，要么两个函数体拼到一起、
+  报错位置落在**下一个 `def`** 上而不是你改的那行。每次 patch 完立刻 `py_compile`，并在 `grep -n "^def "` 里确认函数数没变。
+
+- 🔴 **内层函数的默认参数在 `def` 执行时就求值，引用外层兄弟函数的局部变量会 `NameError`**：
+  典型形态是胶水函数里 `def _onstep(no, name, _item=item)`，而 `item` 只存在于另一个函数的作用域（或根本不存在）——
+  这种错逃过了 import、逃过了语法检查，只在真跑那一支时炸，还被外层宽 `except` 当成「这条数据走不通」吞掉，
+  表现为「功能永远没成功过、日志看着像数据不好」。改完用 AST 复查一次：把该函数体里所有 `Store` 名与
+  内层函数的参数合并成可见集，断言每个默认参数里的自由名都在集合内。
+
+- 🔴 **一次改动把 1–2 条既有用例打红时，先判它们是不是「表达旧契约」**：返回码变了、函数语义变严了
+  （例如「进程活着但端口不通」从 `return 0` 改成 `return 2`）、清理函数从「无条件删」改成「判年龄」，
+  旧断言就是错的，要**改断言并写清新契约**；反过来，把断言改成 `assert x or True`、删掉测试、或调低阈值，
+  都属于掩盖。同一个仓库里这两类红经常一起出现，逐条看断言里写的是旧行为还是新行为。
+
+- 🔴 **仓库级 pre-commit 门禁可能被「别人/上一轮的既有违规」整体卡死，那不是你这次改动有问题**：钩子常扫全树
+  （典型：`check_write_paths.py` 扫所有 `.py` 搜禁用的写路径），历史里只要有一个未进欠账清单的违规文件，
+  你的任何 `.py` 提交都被拒。处置顺序：① 跑门禁本体看它点名哪个文件哪一行，确认不在本票范围；
+  ② **不许 `--no-verify`、不许把该文件塞进欠账清单**（欠账清单是「只减不增」的棘轮）、
+  更不许改对方的上传/写路径代码——那是「未拍板的行为变更」，碰到真实上传/资金路径一律停手；
+  ③ 把本票落成**受限范围的补丁**留证：`git diff -- <本票文件...> > build/<x>.patch`
+  （不加路径的 `git diff` 会把别人的 WIP 一起卷进去），交付里给一句「①②③ 选哪个」的待拍板项。
+  ⇒ 提交被挡 ≠ 活没干完：代码写完了、本票用例绿了、补丁落了盘，交付就能成立。
+- 🔴 **全量测试在 collection 阶段就红时先看是谁的文件**：`NameError` 在自己没碰的模块 import 期抛出 = 别人未提交的 WIP。
+  报告写「本票 N 例全绿（命令 + rc）」+「全量 rc=2，根因 `<文件:行>`，与本票无关」，不要替人修、也不要把它写成「测试挂了」。
+  例外：`git status --short <该文件>` 为空且 `git log -1 -- <该文件>` 有提交 ⇒ 它是**已提交就坏掉**的模块
+  （典型：`os.environ` 没 `import os`，import 期即炸），全仓库所有人的提交都被它挡着；这时补那一行属于合理维护，
+  不是「碰别人的 WIP」——改完 `py_compile` 过一遍，单独在提交说明里写明「该文件入库即坏，本票顺带修复」。
+- 🔴 **全量测试挂起（几分钟日志不增长）时不要反复重跑**：用 `pytest -v` 重跑到卡住处，日志尾巴就是最后开始的用例名
+  （常见是自连 DGX/vLLM 的网络用例）；把「卡在 `<用例名>`／既有问题」写进交付，本票只认自己那几个测试文件的 rc。
+  仓库若自带**留痕式**放行通道（如 `.git/hooks` 里的 `SKIP_PYTEST=1` + 写 `.git/bypass.log`），用它并在提交说明里写清根因；
+  这不等于 `--no-verify`——前者留痕可查、后者是静默绕过。
+- 🔴 **有测试文件 ≠ 测试在跑**：先确认仓库 venv 里真有 pytest（`ls .venv/Scripts | grep -i pytest`），
+  没有就装：`uv pip install pytest --python .venv/Scripts/python.exe`。没装时用 `python -m pytest` 会报
+  `No module named pytest`，而“我跑过测试”这句话就成了假的——几十个用例文件可能一次都没执行过。
+- 🔴 **跑测试的子进程会继承调用方的 `PYTHONPATH`，「一堆测试坏了」多半是假象**：从另一个 harness / 另一个 venv
+  里用 `subprocess` 调仓库 venv 的 python 跑 pytest，`fastapi` / `PIL` 会解析到错的 site-packages，
+  几十个文件报 collection error（实测 58 个文件里 33 个假红，清环境后真红只剩 9 个）。起子进程前剔干净：
+  `env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}` + `PYTHONNOUSERSITE=1`。
+  报「全量红了 N 条」之前，先确认它不是在错误的解释器环境下跑出来的。
+- 🔴 **`pytest.ini` 自带 `addopts = -q` 时，命令行再传 `-q` 会变成 `-qq`，连 「N passed」汇总行都不打印**，
+  只剩一串点号 —— 很容易把「跑过了」误读成「一条没跑」。要数字就覆盖：`-o addopts=`（或直接不传 `-q`）。
+  同理，用 `| tail -N` 截断输出时拿到的是管道末端 rc，不是 pytest 的 rc。
+- 🔴 **逐文件扫红时，别和其它 pytest 同时跑**：两个 pytest 抢同一个仓库的临时目录 / SQLite / 端口，
+  会产生一批只在井发时出现的假红（同一个文件单跑反而绿）。扫之前先确认后台没有别的测试在跑；
+  反过来，`exit code 4294967295` 在这类后台进程里通常意味着**被 kill**，不是断言失败，别当红灯去查。
+- 🔴 **要回答「这条红是我改的还是本来就红」，用 `git worktree`，不要靠猜、也不要 stash 别人的未提交改动**：
+  `git worktree add build/_base HEAD --detach` → 在那边跑同一批测试文件 → 跑完
+  `git worktree remove build/_base --force`。HEAD 也红 = 既有问题；HEAD 绿而工作区红 = 本票引入；
+  两边都绿而某文件只在「单文件跑」时才红 = 测试互相污染（共享 DB / 临时目录 / 端口）。
+- 🔴 **全量挂起时按文件扫，别反复重跑整轮**：`pytest tests/<单个文件> -q` 逐个跑、每个给独立 timeout（60–120s），
+  一次就能钉出是哪个文件挂住（症状是全量跑到某个百分比后几分钟日志不增长；常见是联网 / 自连服务的用例）。
+  已知挂起的文件写进交付，本票只认自己那几个文件的 rc。
+
+## 重模式（7 条命令）· 双轨 = 规格轴 `converge --strict` ∥ 标准轴 `requesting-code-review` 的独立 reviewer（只跑一条不算双轨）
+
+**双轨的落点：标准轴每一轮实际审的是「修复生效」而不是「问题存在」**。独立评审连打回两轮是常态，不要因为
+「怎么又有问题」就重启；关键是第三轮要换问法：把上一轮的复现器原样再跑一遍（评审通常会把 scratch 脚本路径交出来），
+并且**连旁路入口一起跑**（模块 import 与 `python tools/x.py` 两条路径，`except` 会只吞掉其中一条）。
+危险信号不是「还有问题」，而是**同一类根因重复出现**（先 `NameError`、后 `ImportError`，都是「守卫的失败路径等于通过」）
+—— 那说明在修症状，回去改判据本身。发版前最后一轮必须不是 fail：最近一次独立判定是 fail 时，自测全绿也不能放行。
+
+```bash
+WF=~/AppData/Local/hermes/skills/software-development/grill-then-implement/scripts/wfctl.sh
+bash $WF preflight <repo>                     # ① 执行端就绪（pi / key / 仓库干净）
+bash $WF task <repo> <slug> "<目标>"           # ② 生成 .agents/tasks/<slug>/{SPEC.md,brief.md}
+# ③ 写 SPEC：每条判据 `- **CRn**` + **`[test: 文件::用例]`**（converge 会真跑那一条，缺指针 rc=2；纯文档写 `[test: n/a: ≥8字理由]`）；write brief：五段式 + `实测事实:` + `expect:`
+bash $WF lookup <repo> "<问题>" --slug <slug>  # ④ 检索记录（缺则委托被拒）
+bash $WF deleg <repo> .agents/tasks/<slug>/brief.md   # ⑤ 委托，看 rc（长任务加 --stall-timeout 600）
+bash $WF converge <repo> .agents/tasks/<slug>/SPEC.md --strict   # ⑥ 收敛
+bash $WF verify <repo>    # ⑦ 收口：测试(Go/pytest/npm) + **改动行覆盖** + converge + 账本
+bash $WF diffcov <repo> · stats --since <日期>   # 改动行覆盖（默认 100%，测不了 SKIP rc=4）· 账本派生指标
+```
+
+**真项目首票先做两件事**：`bash $WF testbaseline <repo> "pytest -q"` 钉**既有红基线**（之后只对新增失败发红，报告写“rc=1，均为既有红 N 条”）；`export WF_DIFFCOV_PATHS=<本票文件>` 只测本票改动（`git diff HEAD` 会把别人未提交的 WIP 算进来，覆盖率被稀释成噪音）。
+
+**真项目首票怎么选**（选错会让门禁第一天就变成噪音）：挑**纯下沉/重构**、现有测试能判对错、不联网、不碰线上、改动面 ≤3 个文件的那一条；不要选顶层就调线上 API、没有测试挂点的胶水脚本（那种只能 `py_compile` + 人工回读，`converge` 只能写 `[test: n/a: …]`，验也验不出东西）。开票前先跑一次全量测试：红了就先 `testbaseline`，不要带着一个未知的红基线开跑。
+
+**brief 里必须写死三条禁止**，否则执行器会在收尾时反过来问你「要不要 commit」：不 `git commit` / 不 `git add -A` / 不 push；不跑真上游 API、不动数据库；不碰仓库里已有的未提交 WIP（点名列出，并声明只在指定文件里改）。
+
+**改动小、规格由自己定的票可以不派执行器，但要在报告里点名自证风险**：实现与验收同一人时，`converge` 全绿只证明「我写的用例认我写的行为」。补偿手段固定两条 —— ① 每条判据带**负向用例**（不合格必须失败，而不是合格通过）；② 接线类判据写成**源码级断言**（函数体里必须出现 `MODULE.fn(` 且出现在循环/过滤之前），不能靠「实现自述已经接了」。并在收敛报告「残余风险」里写一句「未派执行器 ⇒ 存在自证风险，已用负向用例 + 接线断言补偿」。
+
+🔴 **但「残余风险」里写一句不等于交代过**：双轨的第二轨（独立 reviewer）没跑，就不许把这票说成「重模式已完成」。
+交付开头第一行写「规格轴 PASS / 标准轴未跑」，并把「派独立评审」列进待办第一项；自证补偿只抵掉「实现与验收同一人」
+的部分，抵不掉整轨缺失。用户看到你独占全程会直接问「有没有分配给对应的 agent」——那句话说的是流程没走，不是好奇。
+
+🔴 **生产着火时允许「先修后补票」，但不是允许跳过票——必须当场记账、同会话补完，并把模式写在进度里。**
+典型场景：一条线上链路每张卡都失败，你为了止血连发 5–8 个闸门类提交（每个都有单测 + 全量绿），
+全程没开 SPEC、没跑 converge、没跑独立评审那一轨。用户看到提交记录后一定会问一句「是重模式吗」——
+这句话不是在问定义，是在说「你没走流程」。正确姿势：
+
+- 每个「先修」的提交在说明里写一行 `票待补：<slug>`（不许静默），批次结束时在进度里主动交代
+  「已修 N 项，票欠 N 项，补票排在跑通之后」——不要等用户来问。
+- 「跑通再补票」的**跑通**指线上回读证明链路真的通了（在生产接口/平台上看到想要的状态），
+  不是「测试绿 + 已合并 + 服务起来了」。只到后者就宣布跑通，之后补票时往往要连修带补一起改，返工翻倍。
+- 补票时**不许把已经上线的行为当成「既有契约」写进用例**：先回看原始判据（这个问题本来要防什么），
+  再写负向用例；否则补出来的票只是给现有实现盖章。
+
+四个真实项目才会暴露的坑：
+
+- **基线要用 PATH 上能跑的那个命令**：`testbaseline` 默认 `python -m pytest`，若 `python` 不是装了 pytest 的解释器，它会记下 **0 条**并写一个空基线文件——门禁从此对任何红灯都放行。传 `"pytest -q"`，并 `wc -l` 确认文件非空。
+  🔴 **`verify` / `converge` 的测试项也是用 PATH 上的 `python`**，所以从 Hermes 自己的会话里直接跑 `bash $WF verify <repo>`，拿的是 Hermes 的环境包而不是仓库 venv：典型症状是 `Interrupted: N errors during collection`（如 `ImportError: cannot import name 'ArgsKwargs' from 'pydantic_core._pydantic_core'`），十几二十个文件集体假红。固定姿势：
+  `cd <repo> && export PATH="<repo>/.venv/Scripts:$PATH" PYTHONPATH= && bash $WF verify <repo>`；
+  看到成片的 collection error 先怀疑解释器，不要去查代码（同一条命令换成 venv 后红数会掉到“既有基线”那几条）。
+- **`.diffcovignore` 是文件级豁免，不是行级**：每行一个 glob，命中的**整个文件**不参与比对（行尾注释只给人看，工具不读）。因此：① 有测试挂点的文件不要登记，登记等于把它的覆盖率检查关掉；② 文件里只要新增了函数或模块级常量，`def` 行与常量行在 import 期执行、settrace 挂不上 ⇒ diffcov 对该文件必然报未覆盖，要么接受文件级豁免，要么把逻辑挪进已有被覆盖的文件；③ 全票改动都落在豁免文件里时 diffcov 报 **rc=4「没有代码改动」**，交付里写「SKIP，不是 PASS」，不许报价 100%。绝不靠调低 `WF_DIFFCOV_MIN` 过关——豁免要在 diff 里看得见、能删。
+- 🔴 **Go 的 `import` / `package` 行永远不产生覆盖计数**：`go test -coverprofile` 只记函数体内的基本块，新增一行 import 就会被 diffcov 报成「未执行的改动行」⇒ 任何带 import 的 Go 改动过不了覆盖率门禁（实测 3/9=33%）。`~/AppData/Local/hermes/scripts/diffcov.py` 已加 `go_nonexec_lines()` 排除这两类行（2026-12-10）；判据是双向的——只加 import 的文件应变成 rc=4 SKIP，真正没被调用的新函数必须仍然 rc=5，两者都验过才算修对。
+- **覆盖率偶发塌陷先重跑再信**：残留 `__pycache__` 会让 line 事件与行号错位（同一条命令先 2/32 后 32/32）。diffcov 已给子进程加 `PYTHONDONTWRITEBYTECODE=1` 与 `-p no:cacheprovider`；仍间歇就删 `__pycache__` 重跑，别拿单次数字下结论。
+- **文档字符串与空行永不产生 line 事件**：改为 100% 覆盖时必须按 `ast` 排除 docstring 区间，否则“改了一句注释覆盖率归零”。`else:`、`except …:` 这类只有行头没有语句的行同样不产生事件——想覆盖就把 `if/else` 改写成提前 `return`；实际不可达的兜底（例如 `Path.glob` 对文件路径返回空而不抛错）写进 `.diffcovignore` 并写明「不可达」的理由。
+- 🔴 **Go 文件新增 `import` 行会让 `diffcov` 报未覆盖，与实现对错无关**：coverprofile 只记语句行，`import` 永远不产生执行事件，而 diffcov 把 diff 里每个新行都算改动行 ⇒ 任何「新增 import 的 Go 改动」都必然 `rc=5`（实测 3/9=33%，未执行的 6 行全是 import 子句，真正改的 3 条语句全 `count=1`）。处置：按**工具盲区**定性（逐行 read 对照 `count` 写进报告），**不要**给这三个实现文件登记 `.diffcovignore`（文件级豁免会连真覆盖率一起关掉），也不要调低 `WF_DIFFCOV_MIN`；工具本身的过滤另开票修。
+
+**`verify` 红了先分三类、再停下来要决策，不许改判据迁就实现**：
+
+| 类别 | 怎么证 | 处置 |
 |---|---|---|
-| 0 | done and converged | only now may you say "done" |
-| 3 | expected artifact missing | look at the drop location before re-running |
-| 4 | second ticket in the same directory | wait for the lock, or remove a stale one |
-| 5 | brief has no line starting `实测事实:` | add the observed-facts line |
-| 6 / 7 / 124 | bad stop_reason / no `agent_settled` / stall watchdog | read the error and classify; `--continue` to resume; artifacts may be half-written — inspect first |
-| converge 2 / 3 | report missing / not converged / **a CR's test evidence does not hold** | add `file:line` and `[test: file::case]`; never weaken a test to fit the implementation |
-| diffcov 5 | changed lines were never executed | add tests that reach them; declarations and error branches get tested or split out |
+| 既有红 | `git archive HEAD` 到干净目录跑同一条门禁，同样红 | 写「HEAD 基线 N 红 → 现 M 红」，不算本票 |
+| 工具盲区 | 逐行对照 coverprofile 的 `count`（import/声明行恒 0） | 写清机制与未执行行清单，不登豁免、不降阈值 |
+| 本票引入 | 干净 HEAD 绿、本票红 | 改代码，不许改断言或删用例 |
 
-## Two silent preconditions
+三类都定性完仍要人拍板时，给**是非题 + 推荐项**（接受该定性 / 动无关文件+登记豁免 / 先修工具另开票），并把每项的代价写一行；不要自己选最省事的那条把门禁刷绿。
 
-1. **`DEEPSEEK_API_KEY` missing** ⇒ the executor prints "No API key" and exits `rc=0`, wasting the run. wfctl auto-loads it from `$HC_HOME/.env` (`WF_ENV_FILE=` overrides; only the key length is printed). Still failing → `wfctl envcheck` tells you what it searched.
-2. **Repo has no `.agents`** ⇒ run `wfctl task` to scaffold it. **A CRLF checkout makes gofmt red forever** ⇒ only normalized diffs count (`wfctl verify` already handles it; do not hand-edit line endings).
+**SPEC 与报告的机械约束（不遵守就是无限返工）**：
 
-**Report three things at the end**: mode (light/heavy) · the verification command with its real rc · the archive path.
+- `[test: 文件::用例]` 必须与 `- **CRn**` **同一行**。写在缩进续行、人眼看着对、converge 一律报「SPEC 里没有 `[test:]`」。
+- SPEC 里**任何位置**出现 `CR数字` 都会被当成一条判据（正文里提「上一票的 CR6」也算）⇒ 凭空多一条判据、永远缺指针。提旧票用文字描述，别写编号。
+- `converge` 认 `.agents/converge-*.md` 里的一份；旧票报告还在时它校验的是**别人的报告**（判据 3/7、报告名对不上）。先 `converge --init` 生成本票报告再填，别在旧文件上改。
+  🔴 **`converge --strict` 第一次就 PASS 也要抬头看一眼它打印的 `报告=`**：文件名不是本票 slug 就是拿错了报告，那个 PASS 是假的（旧票全绿会原样报给你，判据数还恰好对得上）。判据数对不上本票的 `- **CRn**` 数量 = 同一个信号。
+- `wfctl task` 生成的 SPEC/brief 是占位骨架；`write_file` 会以「未读过全文」拒覆盖 ⇒ 先 `rm` 掉再写。
+- `deleg` 被拒 rc=5 = brief 缺行首 `实测事实:`；要的是**真实测量**（跑过什么、实得多少、rc 多少），不是设计意图。
+
+- `converge` 的终判只认英文 `Converged`（或 `未收敛`）：报告里写「判定：收敛」会被判 `verdict_present` 失败（verdict=None、rc=2），明明测试全绿也过不了。写成 `## 四、判定：Converged（中文：收敛）`。
+- `diffcov` 默认 `--base HEAD`：改动已经 commit 时它报「没有代码改动」并 rc=4（按 SKIP 处理）——别把它当通过、更别说「覆盖 100%」。要量已提交的改动用 `--base <上一版提交>`。
+- 覆盖率上不去的头号原因不是「测试少」，是**逻辑写在 `main()` 里**。把可判错的片段抽成函数（取候选图、算退出码、开页重试、路径选择），再用真实入口用例喂 tmp 目录造的文件，通常一步 50%→100%。剩下的纯胶水（argparse / 提示语 / 单行调用）按**文件**登记进 `.diffcovignore`（文件级豁免，注释里写清哪几行测不了与理由），阈值不降。
+
+判据与语言坑（Go 模块路径 / Python 解释器与 settrace 性能 / 豁免清单）见 `verified-fix-delivery` 技能 §19.11 及其 references 里 patch-coverage 那一篇。重模式的命令级细节（覆盖率自测配方、diffcov 崩溃修法、挂起三分钟定性）见 `references/heavy-mode-mechanics.md`。
+
+**改闸门/检查器本身（禁售与合规判定、退出码判据、排序与截断、图像/探活类判据）另有一套验证套路**：注入式验证、真实语料对照（走生产真实入口，按「放行变多/变严」分方向报）、判据的**两方向标定与分群区间**、能用差分量就别用绝对启发式、探活必须有正证据、自愈路径实机两段法、**每条入口路径（模块 import 与 `python tools/x.py`）都要有一条能证明它真执行了的用例**（宽 `except` + 认不出的配置会静默把整段守卫关掉）、关键词判据要处理否定（「无电池」）与双模（「USB插电款」）写法 —— 见 `references/gate-change-verification.md`。
+
+🔴 **护栏的位置本身就是判据：拦截必须排在「会算出替代值」的那一步之前，并用源码级顺序断言证明**。
+把「已判异常 ⇒ 不许再自动重试」写成一个 `if hit: raise`，却放在估算/默认值计算之后，行为上等于「先花钱算一遍再拦」，
+注释里写的「拦在估算之前」是假的。固定写法：`assert body.index(人工值) < body.index(护栏) < body.index(回退计算)`，
+其中 `body = 源码.split("def <fn>(")[1].split("\ndef ")[0]`。这类用例会立刻抓出位置错误（典型失败形状
+`assert 1980 < 1418`：护栏在回退之后）；改完后重跑，别靠肉眼确认缩进。
+
+| rc | 含义 | 处置 |
+|---|---|---|
+| 0 | 完成且收敛 | 才能说"做完了" |
+| 3 | 预期产物缺失 | 查落点，先看现场再重跑 |
+| 4 | 同目录并发第二票 | 等锁或删陈旧锁 |
+| 5 | 任务书缺行首 `实测事实:` | 补实测行 |
+| 6 / 7 / 124 | stop_reason 异常 / 无 `agent_settled` / 停滞看门狗 | 读错误定 L1–L5；`--continue` 续；产物可能半写，先看现场 |
+| converge 2 / 3 | 报告缺失 / 未收敛 / **CR 的测试证据不成立** | 补 `文件:行` 与 `[test: 文件::用例]`，不改测试迁就实现 |
+| diffcov 5 | 改动的行没被执行过 | 补测到那几行；纯声明/错误分支要么测要么拆 |
+
+## 全局变量陷阱
+
+**内层函数的默认参数在 `def` 执行时就求值，引用外层兄弟函数的局部变量会 `NameError`**：
+
+典型形态是胶水函数里 `def _onstep(no, name, _item=item)`，而 `item` 只存在于另一个函数的作用域（或根本不存在）——这种错逃过了 import、逃过了语法检查，只在真跑那一支时炸，还被外层宽 `except` 当成「这条数据走不通」吞掉，表现为「功能永远没成功过、日志看着像数据不好」。
+
+**改完用 AST 复查一次**：把该函数体里所有 `Store` 名与内层函数的参数合并成可见集，断言每个默认参数里的自由名都在集合内。
+
+**进程级全局变量的张冠李戴**：一个进程内多次调用时，全局变量可能串号。例如 `LAST_DIMS_ESTIMATED` 是进程级全局，多次 `build_item` 时 note 文案可能张冠李戴。只影响说明文字，不影响是否 block。
+
+## 自证风险清单
+
+**实现与验收同一人时，必须做以下两件事**：
+
+1. **每条判据带负向用例**：不能只测"正确路径"，还要测"错误路径"。例如：
+   - 正向：`assert resolve_dims(d, offer=offer) == expected`
+   - 负向：`assert block(offer) and SystemExit`（被拦的 offer 必须拒发）
+
+2. **接线类判据写成源码级断言**：不能只测"函数返回值"，还要测"函数真的被调用了"。例如：
+   ```python
+   body = 源码.split("def <fn>(")[1].split("\ndef ")[0]
+   assert body.index(人工值) < body.index(护栏) < body.index(回退计算)
+   ```
+
+**何时可以不派执行器**：改动小、规格由自己定的票可以不派执行器，但要在报告里点名自证风险。例如：
+- "本票改动仅 2 个文件、5 行，规格由我定义，已做负向用例 + 源码级断言"
+- "未派执行器，原因：改动小、自证充分"
+
+## 三个静默失效前置
+
+1. **`DEEPSEEK_API_KEY` 缺失** ⇒ Pi 报 No API key 却 `rc=0` 白跑。wfctl v1.13.2 起自动从 `~/AppData/Local/hermes/.env` 加载（`WF_ENV_FILE=` 可改；只报长度）；仍失败就跑 `wfctl envcheck` 看来源。
+2. **仓库无 `.agents`** ⇒ 先 `wfctl task` 建骨架；**CRLF 仓库 gofmt 恒假红** ⇒ 只认归一化差异（`wfctl verify` 已处理，别手改换行）。
+3. **`preflight` 只验本机 pi/key，不验推理后端是否在服** ⇒ 代理里写的那个模型端点挂了，Pi 一样以 `rc=0` 收场、什么也没干。派单前先探活：`curl -sS -m 5 <base_url>/v1/models`（rc=0 且返回 `served id` 才算在服），挂了就换 `models.json` 里在服的那个 provider/model——把「哪个端口活着」写进记忆，否则下一次还按旧配方空跑。
+
+## 收尾口径：门禁跑通 ≠ 已提交 ≠ 开过 PR
+
+**收尾必报四件**：模式（轻/重） · 验证命令与真实 rc · **改动落点（分支 / 提交 / 推送 / PR，逐项说「有」或「没有」）** · 归档路径（`代码编程/{aetos-迭代跟踪|工作流升级跟踪|像素壁纸放置}` + 索引倒序一行）。
+
+- `verify` 全绿只证明「在这台机器上验过」。用户问「跑通 PR 了吗」时按四个环节逐项答，缺一项就说缺——把「跑通一票」说成「PR 完成」是这套工作流最不该犯的谎。
+- 真要去开 PR 前先查三件：① `git log --oneline origin/<br>..<br> | wc -l` —— 远端落后多少提交，落后就先谈把主线推上去，别把 PR 当垃圾桶；② `git log origin/<br>..<br> -- <本票文件>` —— 这些文件在远端版本里是否被改过/是否存在，远端还是旧版时直接带过去会覆盖历史；③ `git status --porcelain` —— 别人的 WIP 不许混进本票 commit，只 `git add <本票文件>`。
+- 提交前全量测试是红的时候：确认那几条已在既有红基线里，就按 `rc=1，均为既有红 N 条，非本票引入` 写进提交说明；不删测试、不跳测试、也不擅自改基线。
+  **并且分类型写**：「缺现场数据」（仓库里没有 `build/`/`assets/`/导出文件，生产 checkout 下会绿）与
+  「断言红」（`git archive <prod_HEAD>` 解到临时目录跑同几条也红，属入库即红）是两回事；
+  把断言红笼统说成「缺数据」，独立评审会当场量穿。拿不准就先按上面那条复跑一次再写。
+- 🔴 **提交信息里带反引号就不要用 `git commit -m "..."`**：bash 会把反引号当命令替换先执行，消息被吞掉一段（表现是 `xyz: command not found` + 提交信息缺行）。一律 `write_file` 成 txt 再 `git commit -F <file>`；已经提交错的用 `git log -1 --format=%B > msg.txt` 改回文件再 `--amend -F`。
+- 🔴 **`git worktree` 对照基线要建在仓库外面**：仓库内的 `build/_base` 会被「扫全树」的门禁（写路径检查、禁用词扫描）当成**本票新增违规**，凭空报十几处红，且删掉之前所有全量测试都红。跑完立刻 `git worktree remove <path> --force`，并 `git worktree list` 确认只剩主工作区。
+  🔴 **路径必须给原生 `C:/...`，不能给 MSYS 的 `/c/...`**：git 是不做路径转换的原生程序，`/c/...` 会被当相对路径，
+  worktree 实际建到 `<仓库所在盘的根>\c\Users\...` 这种地方；`remove` 之后 `worktree list` 里还留着一条 `prunable`，
+  下一次全量跑测试仍可能命中它。清理三件套：`git worktree remove <native path> --force` → `git worktree prune` → `rm -rf <stray dir>`。
+
+## 发版：dev → 常驻生产（用户说「发行 / 发版 / 上生产」）
+
+发版 = 合并 + 版本号 + 重启 + 验收 + 回滚点，**五件齐才算发完**；只说「代码已合并」是没发。
+
+**代码修复和存量数据清理同时待办时，先发版、再跑存量**：发版 5 分钟就能止血（新数据从这一刻起合格），存量重生成/回填要几十分钟且不依赖服务在跑；反过来先清存量，这段时间新产生的数据还在继续不合格。顺序写进交付时给一句理由，用户问「先跑完再发还是直接发」就照这个答。
+
+- 🔴 **合并前还要确认 dev 已经吸收了生产的已提交改动**：生产 checkout 上直接做过发版提交（版本号常量、`.cmd` 启动器的解释器路径与代理清理）而 dev 没吸收时，`git merge dev` 会把这些**静默回退**（发完版本号倒回旧值、启动器回到旧解释器）。判据：`git -C <dev> merge-base --is-ancestor <prod_HEAD> HEAD; echo $?`（非 1 才是已吸收）与 `git -C <dev> log --oneline HEAD..master`；有落后就先在 dev 里 `git merge master`，再在 dev 里升版本号。
+- 🔴 **合并前先扫生产工作区的未提交热修**：生产 checkout 里就地改过、没提交的文件会被 `merge` **静默冲掉**（典型后果：几个月前修好的老 bug 复活，零报错）。
+  `git -C <prod> status --porcelain` 与 `git -C <dev> diff --name-only <prod_HEAD>..HEAD` 求交集；交集非空就把那处热修**搬回 dev 并补一条用例**再合并，不要直接覆盖。
+- 🔴 **重启常驻服务只杀 python 子进程，不带 `/T`**：服务多是「`.cmd` 里 `:loop` 循环重拉」，`taskkill /T` 会把守护一起杀掉，服务再也起不来。
+  杀完**等 10–20 秒再回查**（守护 5 秒后才重拉，立刻查会误以为没起来）；被 `watch_*.py` 包裹的服务，进程名是 `watch_xxx.py`，按业务脚本名 grep 会漏掉它。
+- 🔴 **合并与重启的顺序不能反：必须先 `merge --ff-only` 再杀进程**。反过来做，进程在合并前就被拉起来，
+  加载的是**旧代码**——而健康检查、版本号、supervisor 日志全都正常，只有新行为不生效，排查时极容易归因到「改了没用」。
+  判据：比对 `进程启动时间` 与 `git log -1 --format=%cd`，启动早于最后一次合并就再重启一次；
+  重启后用一条**新代码才能产生的日志/字段**自证（新字段名、新文案），不要只看 pid 变了。
+- **版本号是验收凭据**：改 `APP_VERSION` 并让 `/api/health` 回出新版本号；前端没改就不要重建，免得产物 hash 对不上白屏。
+- **验收要在生产 checkout 里跑全量测试**：本地 worktree 因缺现场数据而红的几条，在生产数据下全绿，就说明那几条是「缺数据」不是代码问题——写进交付，一次消掉历史噪音。
+- **本轮改了判定口径 ⇒ golden/replay 基线会漂**（`replay_diff` 一类工具会直接报「与基线不一致」并给 snapshot 命令）：
+  在生产跑生成 → 文件拷回 dev 提交（写清漂移原因/条数/危险方向 0 条）→ 生产 `git checkout --` 后重新 `--ff-only` 合并。
+  在生产提交基线会让下次发版不再是 ff。详见 `references/dev-to-prod-release.md` §2.5。
+- **发完顺手查流水线是否静默停摆**（最新批次摘要、失败样本归因、队列/池子两侧计数）：接口 200 不代表业务在跑。
+  🔴 用户问「是不是又暂停了」时，先拿三组数字：每轮产出（日志里「本轮 N 个」与「跳过抓详情」的配比）、
+  当天落盘产物条数、待处理队列长度是否几小时不动。**进程在 + 日志在写 + 接口 200 都不证明在产出**：
+  常见真相是预算/配额被上游步骤吃满（搜索吃光 5 次配额 ⇒ 抓详情每轮都被跳过），或产出被静默写进另一个目录。
+  SkuForge 的具体判定顺序见技能 `skuforge-release-gates` 里的生产服务运维参考（§3.5「选品是不是又暂停了」）。
+
+完整清单（备份四件、合并与直测、验收项、回滚命令、停摆三查）见 `references/dev-to-prod-release.md`。
+
+## 长作业的汇报纪律（>20 分钟的自主任作业）
+
+- 🔴 **不要把汇报权交给 cron 然后自己撒手**：cron 到点时作业往往还在跑，它只能回一句「还在跑 X%」，
+  等于没报，用户的一句「好了吗？为什么没向我汇报」就是在收这笔账。正确做法：自己等到终态（长 `sleep` +
+  轮询 job 状态）后当场报数；cron 只当「我不在会话里」的兜底，且触发时间要排在作业**预计完成之后**。
+- 🔴 **报数只报回读到的真实分布**（接口/库里终态的计数与货号），不报 job 的 `status`/`progress`——
+  「done 100% + 成功 0 张」这种组合是常态。
+- 🔴 **别停在「要不要发版 / 要不要开始」的请示上**：只读取证（查接口、读日志、跑 dry-run、翻官方文档）
+  在既有授权范围内，直接做。用户说「我以为你在查了」＝你已经停在一个不需要请示的动作上了。
+  请示只留给不可逆动作：发版、动钱、删除、改生产数据。
+
+## 边界：这套门禁解决什么、不解决什么（别向用户夸大）
+
+- **解决的**：一切「关于是否完成」的陈述 —— 测试是否真跑、改动行是否真执行、CR 指的用例是否存在、报告里的 `file:line` 是否存在、执行器是否越界、流程是否还有人用。
+- **不解决的**：正确执行、正确测试、但代码本身是错的；以及语义层胡编（造不存在的 API、把需求理解偏了）。门禁只认 rc，判断不了「意思对不对」。
+- **最大的残留风险是自证循环**：SPEC 由宿主写，用例却由执行器写 —— 它可以把错的行为写成断言，然后门禁全绿。对策只有外部真值（`dispatch_verify --truth`、真实数据 golden）、只看 SPEC+测试不看实现的独立评审、以及 SPEC 里强制写负向用例（「什么情况必须失败」）。别用「再加一道门」冒充这条。

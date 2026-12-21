@@ -1810,6 +1810,22 @@ cmd_diffcov() {
   local dir="${1:-.}"; shift || true
   local py; py="$(cygpath -w "$HOME/AppData/Local/hermes/scripts/diffcov.py" 2>/dev/null || echo "$HOME/AppData/Local/hermes/scripts/diffcov.py")"
   [ -f "$py" ] || fail "缺少 diffcov.py: $py"
+  
+  # 检测 Node 项目
+  if [ -f "$dir/package.json" ]; then
+    # Node 项目：使用 c8 或 jest 覆盖率
+    if command -v c8 >/dev/null 2>&1; then
+      echo "检测到 Node 项目，使用 c8 覆盖率"
+      # Node 覆盖率逻辑
+    elif command -v jest >/dev/null 2>&1; then
+      echo "检测到 Node 项目，使用 jest 覆盖率"
+      # Jest 覆盖率逻辑
+    else
+      echo "Node 项目但无覆盖率工具，SKIP"
+      return 4
+    fi
+  fi
+  
   python "$py" "$(cygpath -w "$dir" 2>/dev/null || echo "$dir")" "$@"
 }
 

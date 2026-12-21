@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-[![版本](https://img.shields.io/badge/version-1.16.0-orange)](https://github.com/PoorThoth/heavy-coding/releases)
+[![版本](https://img.shields.io/badge/version-1.17.0-orange)](https://github.com/PoorThoth/heavy-coding/releases)
 [![许可](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![门禁](https://img.shields.io/badge/gates-14-black)](docs/GATES.zh-CN.md)
 
-> **当前版本 `1.16.0` —— 稳定版。** 这套工作流已经在日常开发里用了数月，这一版是第一次按「别人的机器」来打包。主测 Windows + Git-Bash；Linux/macOS 预期可用但未实机验证；Node 的改动行覆盖通过 c8 报告。变更见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> **当前版本 `1.17.0` —— 稳定版。** 这套工作流已经在日常开发里用了数月，这一版是第一次按「别人的机器」来打包。主测 Windows + Git-Bash；Linux/macOS 预期可用但未实机验证；Node 的改动行覆盖通过 c8 报告。变更见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 **给 AI 执行器上十四道闸的代码工作流 —— 每道闸只认退出码，不认自述。**
 
@@ -105,6 +105,7 @@ export WF_DIFFCOV_PATHS=src/mod.py,tests/test_mod.py    # 只测本票动过的�
 | 主题 | English | 简体中文 |
 |---|---|---|
 | 每一道门、每一个 rc | [docs/GATES.md](docs/GATES.md) | [docs/GATES.zh-CN.md](docs/GATES.zh-CN.md) |
+| 多域派卡（路由、子卡、门控） | [docs/multi-agent-dispatch.md](docs/multi-agent-dispatch.md) | [docs/multi-agent-dispatch.zh-CN.md](docs/multi-agent-dispatch.zh-CN.md) |
 | 红基线流程 | [docs/BASELINE.md](docs/BASELINE.md) | [docs/BASELINE.zh-CN.md](docs/BASELINE.zh-CN.md) |
 | 80 行 runbook（轻/重模式） | [skills/code-gate/SKILL.md](skills/code-gate/SKILL.md) | [skills/code-gate/SKILL.zh-CN.md](skills/code-gate/SKILL.zh-CN.md) |
 | 重模式全链参考 | [skills/grill-then-implement/SKILL.md](skills/grill-then-implement/SKILL.md) | [skills/grill-then-implement/SKILL.zh-CN.md](skills/grill-then-implement/SKILL.zh-CN.md) |

@@ -2,6 +2,18 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.17.0 — 2026-12-22
+
+### New documentation
+
+- **docs/multi-agent-dispatch.md** (bilingual): multi-agent dispatch layer
+  - deterministic routing via service registry (path-prefix match, fail-closed)
+  - cross-domain detection via marker lists → sub-cards (`--parent`)
+  - dependency gating via Kanban board state machine (`dependency_wait`)
+  - conflict handling: design partitioning + worktree isolation + merge-time resolution
+  - verified on a real cross-domain task (2026-12-22): skim primary + trade sub-card, full chain done
+  - relationship to existing gates: this layer decides *who gets the task*; gates verify *what a single task produced*
+
 ## 1.16.0 — 2026-12-21
 
 ### New commands

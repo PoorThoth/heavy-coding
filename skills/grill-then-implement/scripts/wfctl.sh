@@ -1813,13 +1813,15 @@ cmd_diffcov() {
   
   # 检测 Node 项目
   if [ -f "$dir/package.json" ]; then
-    # Node 项目：使用 c8 或 jest 覆盖率
+    # Node 项目：使用 c8 覆盖率
     if command -v c8 >/dev/null 2>&1; then
       echo "检测到 Node 项目，使用 c8 覆盖率"
-      # Node 覆盖率逻辑
-    elif command -v jest >/dev/null 2>&1; then
-      echo "检测到 Node 项目，使用 jest 覆盖率"
-      # Jest 覆盖率逻辑
+      # 运行 c8 覆盖率
+      cd "$dir" && npx c8 npm test 2>&1 | tee "$dir/build/node-coverage.log"
+      # 检查覆盖率
+      if [ -f "$dir/build/node-coverage.log" ]; then
+        echo "Node 覆盖率报告：$dir/build/node-coverage.log"
+      fi
     else
       echo "Node 项目但无覆盖率工具，SKIP"
       return 4

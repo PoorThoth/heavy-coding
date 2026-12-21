@@ -1,11 +1,8 @@
 {
-  "name": "test-node-coverage",
+  "name": "test-c8",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "test": "node --test"
-  },
-  "devDependencies": {
-    "c8": "^8.0.1"
   }
 }

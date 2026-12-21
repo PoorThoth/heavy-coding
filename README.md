@@ -6,7 +6,7 @@
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![gates](https://img.shields.io/badge/gates-14-black)](docs/GATES.md)
 
-> **Status: `1.16.0` — stable.** The workflow has been in daily use for months; this is the first release shaped for someone else's machine. Tested mainly on Windows + Git-Bash; Linux/macOS expected, not yet verified; Node patch coverage reports SKIP. See [CHANGELOG.md](CHANGELOG.md).
+> **Status: `1.16.0` — stable.** The workflow has been in daily use for months; this is the first release shaped for someone else's machine. Tested mainly on Windows + Git-Bash; Linux/macOS expected, not yet verified; Node patch coverage reports available via c8. See [CHANGELOG.md](CHANGELOG.md).
 
 **A gate-based workflow for delegating real code changes to an AI agent — where every gate is an exit code, not a claim.**
 

@@ -2,6 +2,58 @@
 
 [English](CHANGELOG.md) · **简体中文**
 
+## 1.16.0 — 2026-12-21
+
+### 新增命令
+
+- **wfctl verify-deploy**：发版闸门检查
+  - 验收窗口：dev → prod 间隔 ≥ 1 小时
+  - 签字文件：`docs/签字-*.md` 或 `docs/发版-*.md`
+  - 版本号同步：`APP_VERSION` / `web/package.json` / 页头小标签
+
+- **wfctl archive**：规格持久化
+  - 将 `.agents/tasks/<slug>/` 复制到 `docs/tasks/<slug>/`
+  - 解决 worktree 删除后规格丢失的问题
+
+- **wfctl audit-hooks**：护栏审计
+  - 扫描所有绕过护栏的调用路径
+  - 检查点：`build_item` / `resolve_dims` / `dims` 字典 / `batch_publish`
+
+### 改进
+
+- **测试日志落盘**：wfctl verify 强制落盘测试日志到 `build/test_logs/`
+  - Python/Node 测试：`verify_<timestamp>.log`
+  - Go 测试：`go_test_<timestamp>.log`
+
+- **.gitignore 警告**：task_scaffold.py 检查 `.agents/` 是否在 `.gitignore` 里
+  - 如果在，警告规格文件不会进版本库
+
+### 文档更新
+
+- **docs/GATES.md**：新增四节
+  - 证据完整性
+  - 发版闸门
+  - 规格持久化
+  - 覆盖率盲区
+
+- **skills/code-gate/SKILL.md**：新增两节
+  - 全局变量陷阱
+  - 自证风险清单
+
+### 背景
+
+结合 SkuForge P-26 审计实况（2026-12-10）：
+- 提交信息声称"全量回归 775 passed"，但 `build/` 下没有测试日志
+- dev 写完 → 14 秒后 ff 进 prod → 5 秒后 push → 77 秒后重启服务
+- `.gitignore:44 = /.agents/` ⇒ 规格文件只在 dev worktree 工作区里有
+
+## 1.0.0-beta.1 — 2026-11-25
+
+### 首次公开发布
+
+**首个公开版本。** 十四道门稳定，已在实验仓和真实产品上跑通。
+
+
 ## 1.0.0-beta.1 — 2026-11-25
 
 首个公开测试版。这套工作流本身已在日常开发中使用数月，这一版是第一次按「别人的机器」来打包。

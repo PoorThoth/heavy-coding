@@ -2,6 +2,58 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.16.0 — 2026-12-21
+
+### New commands
+
+- **wfctl verify-deploy**: deploy gate checks
+  - acceptance window: dev → prod interval ≥ 1 hour
+  - signature file: `docs/签字-*.md` or `docs/发版-*.md`
+  - version sync: `APP_VERSION` / `web/package.json` / header tag
+
+- **wfctl archive**: spec persistence
+  - copies `.agents/tasks/<slug>/` to `docs/tasks/<slug>/`
+  - solves spec loss after worktree deletion
+
+- **wfctl audit-hooks**: guardrail audit
+  - scans for paths bypassing guardrails
+  - checks: `build_item` / `resolve_dims` / `dims` dict / `batch_publish`
+
+### Improvements
+
+- **Test logs to disk**: wfctl verify forces test logs to `build/test_logs/`
+  - Python/Node tests: `verify_<timestamp>.log`
+  - Go tests: `go_test_<timestamp>.log`
+
+- **.gitignore warning**: task_scaffold.py checks if `.agents/` is in `.gitignore`
+  - if yes, warns spec files won't enter version library
+
+### Documentation
+
+- **docs/GATES.md**: 4 new sections
+  - Evidence integrity
+  - Deploy gates
+  - Spec persistence
+  - Coverage blind spots
+
+- **skills/code-gate/SKILL.md**: 2 new sections
+  - Global variable traps
+  - Self-verification risk checklist
+
+### Background
+
+Combines SkuForge P-26 audit findings (2026-12-10):
+- Commit message claimed "775 passed" but no test logs in `build/`
+- Dev finished → 14 seconds later ff to prod → 5 seconds later push → 77 seconds later service restart
+- `.gitignore:44 = /.agents/` ⇒ spec files only in dev worktree workspace
+
+## 1.0.0-beta.1 — 2026-11-25
+
+### Release
+
+**First public release.** The 14 gates are stable, tested on the lab and on a real product.
+
+
 ## 1.0.0-beta.1 — 2026-11-25
 
 First public beta. The workflow itself has been in daily use for months; this is the

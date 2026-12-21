@@ -168,3 +168,118 @@ Go 用 `go test -coverprofile`；Python 用 `covrunner.py`（`sys.settrace`，�
 | `WF_DIFFCOV_MIN` | `1.0` | 覆盖率阈值 |
 | `WF_NO_LOOKUP` | — | `1` 跳过第 2 道门（并会声明） |
 | `HC_WATCH_REPOS` | 空 | `gate_watch` 要巡检的仓库，逗号分隔 |
+
+
+---
+
+## 证据完整性
+
+### 问题
+
+审计发现提交信息声称"全量回归 775 passed / 5 红"，但 `build/` 下没有测试日志，`.pytest_cache` mtime 仍是 11-21。唯一书面记录是 dev 的 converge 报告（自述报告，不是原始输出）。
+
+### 解决方案
+
+**wfctl verify 现在强制落盘测试日志**（v1.16.0）：
+
+- Python/Node 测试：`build/test_logs/verify_<timestamp>.log`
+- Go 测试：`build/test_logs/go_test_<timestamp>.log`
+
+**converge 报告应该要求附带原始测试输出**（或至少指向日志文件路径）：
+
+```markdown
+## 测试证据
+- 日志文件: build/test_logs/verify_20261221_143022.log
+- 测试命令: pytest -q
+- 结果: 16 passed, rc=0
+```
+
+### 原则
+
+- **自述报告 ≠ 可复核证据**：报告说"测试通过"不算证据，日志文件才算。
+- **日志文件不进版本库**（`build/` 通常在 .gitignore 里），但 converge 报告应该记录日志路径和关键输出。
+
+---
+
+## 发版闸门
+
+### 问题
+
+dev 写完 → 14 秒后 ff 进 prod → 5 秒后 push → 77 秒后重启服务。形式上走 prod←dev，实质上等于直推生产（无验收窗口、无签字）。
+
+### 解决方案
+
+**新增 `wfctl verify-deploy` 命令**（v1.16.0），检查三件事：
+
+1. **验收窗口**：dev 和 prod 是否有至少 1 小时间隔
+   - 计算 dev 和 master 分支最后提交的时间差
+   - 间隔 < 3600 秒 ⇒ 红灯
+
+2. **签字文件**：`docs/签字-*.md` 或 `docs/发版-*.md`
+   - 记录签的是哪个 commit、依据哪次测试、谁签、有效期
+
+3. **版本号同步**：三处版本号一致
+   - `APP_VERSION`（server/app.py）
+   - `web/package.json`
+   - 页头小标签（src/main.js）
+   - 至少 2 处存在且一致 ⇒ 绿灯；不一致 ⇒ 红灯
+
+### 用法
+
+```bash
+wfctl verify-deploy /path/to/repo
+```
+
+### 发版清单（五件齐才算发完）
+
+1. ✅ 测试全绿（或既有红基线已记录）
+2. ✅ 签字文件已创建（`docs/签字-<日期>-<描述>.md`）
+3. ✅ 三处版本号同步
+4. ✅ 验收窗口 ≥ 1 小时（dev → prod）
+5. ✅ converge 报告已归档（`docs/tasks/<slug>/`）
+
+---
+
+## 规格持久化
+
+### 问题
+
+`.gitignore:44 = /.agents/` ⇒ 规格文件只在 dev worktree 工作区里有。worktree 删除后规格文件（SPEC.md, brief.md）丢失。
+
+### 解决方案
+
+**新增 `wfctl archive` 命令**（v1.16.0）：
+
+```bash
+wfctl archive <dir> <slug>
+```
+
+将 `.agents/tasks/<slug>/` 复制到 `docs/tasks/<slug>/`，规格持久化进版本库。
+
+**task_scaffold.py 现在会警告** 当 `.agents/` 在 `.gitignore` 里：
+
+```
+⚠️  警告: .agents/ 在 .gitignore 里
+    规格文件（SPEC.md, brief.md）不会进版本库，worktree 删除后会丢失
+    建议: 运行 wfctl archive 将规格持久化到 docs/tasks/<slug>/
+```
+
+---
+
+## 覆盖率盲区
+
+### 问题
+
+有些代码路径无法被测试覆盖（例如顶层脚本调用真实 API）。
+
+### 解决方案
+
+**用 `.diffcovignore` 显式豁免路径**，并写明理由：
+
+```diffcovignore
+# tools/publish_sku.py - 顶层脚本，调用真实 API
+# 理由: 无测试框架，由集成测试 test_live_api_publish.py 覆盖
+tools/publish_sku.py
+```
+
+**wfctl verify 现在强制落盘测试日志**，使覆盖率声明可复核。

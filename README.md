@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![version](https://img.shields.io/badge/version-1.0.0--beta.1-orange)](https://github.com/PoorThoth/heavy-coding/releases)
+[![version](https://img.shields.io/badge/version-1.16.0-orange)](https://github.com/PoorThoth/heavy-coding/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![gates](https://img.shields.io/badge/gates-14-black)](docs/GATES.md)
 

@@ -196,7 +196,7 @@ EOF
 # ---------------------------------------------------------------- envcheck
 cmd_task() {
   local dir="$1" slug="$2" goal="${3:-<一句话目标>}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   [ -n "$slug" ] || fail "用法: wfctl.sh task <dir> <slug> \"<一句话目标>\""
   python "$(cygpath -w "$SKILL_ROOT/scripts/task_scaffold.py" 2>/dev/null || echo "$SKILL_ROOT/scripts/task_scaffold.py")" \
          spec "$(cygpath -w "$dir")" "$slug" "$goal"
@@ -204,7 +204,7 @@ cmd_task() {
 
 cmd_converge() {
   local dir="$1" spec="${2:-SPEC.md}" mode="${3:-}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   if [ "$mode" = "--init" ]; then
     local slug; slug="$(basename "$(dirname "$spec")")"
     local _scaf _rc0
@@ -284,14 +284,14 @@ cmd_preflight() {
       warn "目标目录不是 git 仓库: $dir"
     fi
   else
-    warn "目录不存在: $dir"
+    warn "Directory not found: $dir"
   fi
   if [ "$bad" -eq 0 ]; then log "preflight 通过——可以委托"; else warn "preflight 未通过（上面 ⚠ 项先修）"; return 1; fi
 }
 
 cmd_harness() {
   local dir="$1" mode="${2:-}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   local hdir="$dir/harness" tpl="$SKILL_ROOT/templates/harness"
   if [ "$mode" = "--init" ]; then
     mkdir -p "$hdir"
@@ -365,7 +365,7 @@ cmd_envcheck() {
 # ---------------------------------------------------------------- setup
 cmd_setup() {
   local dir="$1" skills="${2:-both}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   [ -d .git ] || { git init -q && log "git 已初始化"; }
 
@@ -403,7 +403,7 @@ cmd_setup() {
 # =============================================================================
 cmd_verify_deploy() {
   local dir="$1"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   
   local -a fails=() greens=()
@@ -430,7 +430,7 @@ cmd_verify_deploy() {
       _d_ok "验收窗口: dev→prod 间隔 ${interval}s（≥1 小时）"
     fi
   else
-    _d_ok "验收窗口: 跳过（无 dev/master 分支）"
+    _d_ok "Acceptance window: skipped (no dev/master branches)"
   fi
   
   # ② 签字文件检查：docs/签字-*.md 或 docs/发版-*.md
@@ -494,7 +494,7 @@ cmd_verify_deploy() {
 # =============================================================================
 cmd_archive() {
   local dir="$1" slug="$2"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   [ -n "$slug" ] || fail "用法: wfctl.sh archive <dir> <slug>"
   cd "$dir" || fail "无法进入 $dir"
   
@@ -502,7 +502,7 @@ cmd_archive() {
   local dst_dir="docs/tasks/$slug"
   
   if [ ! -d "$src_dir" ]; then
-    fail "任务目录不存在: $src_dir"
+    fail "任务Directory not found: $src_dir"
   fi
   
   # 创建目标目录
@@ -513,7 +513,7 @@ cmd_archive() {
   for f in SPEC.md brief.md converge-*.md; do
     if [ -f "$src_dir/$f" ]; then
       cp "$src_dir/$f" "$dst_dir/$f"
-      log "已归档: $src_dir/$f → $dst_dir/$f"
+      log "Archived: $src_dir/$f → $dst_dir/$f"
       copied=$((copied + 1))
     fi
   done
@@ -534,7 +534,7 @@ cmd_archive() {
 # =============================================================================
 cmd_audit_hooks() {
   local dir="$1"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   
   log "=== audit-hooks: $dir ==="
@@ -587,7 +587,7 @@ cmd_audit_hooks() {
 
 cmd_verify() {
   local dir="$1" verbose="${2:-}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   local -a fails=() skips=() greens=()
   local _out="" _rc=0 _f
@@ -841,7 +841,7 @@ PYLED
 # ---------------------------------------------------------------- verify-setup（旧版体检，保留兼容）
 cmd_verify_setup() {
   local dir="$1" testcmd="${2:-}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
 
   log "=== 1/4 editable 污染检查 ==="
@@ -894,7 +894,7 @@ cmd_verify_setup() {
 # ---------------------------------------------------------------- audit
 cmd_audit() {
   local dir="$1" spec="${2:-SPEC.md}"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   [ -f "$spec" ] || { warn "无 spec 文件: $spec — 跳过功能完整性审计"; return; }
 
@@ -914,7 +914,7 @@ cmd_audit() {
 # ---------------------------------------------------------------- handoff
 cmd_handoff() {
   local dir="$1" msg="$2"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   # 确保 .agents 不提交（技能文件不该入库）
   if [ -d .agents ] && ! grep -q "^.agents" .gitignore 2>/dev/null; then
@@ -932,7 +932,7 @@ cmd_handoff() {
 # ---------------------------------------------------------------- rollback
 cmd_rollback() {
   local dir="$1" ref="$2"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   cd "$dir" || fail "无法进入 $dir"
   git reset --hard "$ref" && log "已回滚到 $ref"
   git log --oneline -3
@@ -974,7 +974,7 @@ cmd_lookup() {
     esac
   done
   [ -n "$dir" ] || fail "用法: wfctl.sh lookup <dir> \"<问题一句话>\" [--slug <slug>] [--error \"<错误原文>\"] [--check]"
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   local td; td="$(_lookup_taskdir "$dir" "$slug")"
   [ -n "$td" ] || fail "找不到任务目录 —— 先跑: wfctl.sh task <dir> <slug> \"<目标>\"，或用 --slug 指定"
 
@@ -1488,7 +1488,7 @@ cmd_deleg() {
     warn "--stop-mode rpc 需要事件流 ⇒ 与 --mode print 冲突，按 kill 执行"
     _stop_mode="kill"
   fi
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   # promptfile 允许写相对 $dir 的路径（`wfctl task` 打印的下一步就是相对路径，实测踩过：相对路径会按 cwd 解析）
   if [ ! -f "$promptfile" ] && [ -f "$dir/$promptfile" ]; then promptfile="$dir/$promptfile"; fi
   [ -f "$promptfile" ] || fail "prompt 文件不存在: $promptfile"
@@ -1815,14 +1815,14 @@ cmd_diffcov() {
 
 cmd_map() {
   local dir="$1"; shift || true
-  [ -d "$dir" ] || fail "目录不存在: $dir"
+  [ -d "$dir" ] || fail "Directory not found: $dir"
   local py; py="$(cygpath -w "$SKILL_ROOT/scripts/repo_map.py" 2>/dev/null || echo "$SKILL_ROOT/scripts/repo_map.py")"
   python "$py" "$(cygpath -w "$dir")" "$@"
 }
 
 cmd_worktree() {
   local repo="$1"; shift || true
-  [ -d "$repo" ] || fail "目录不存在: $repo"
+  [ -d "$repo" ] || fail "Directory not found: $repo"
   local name="" mode="create" base="HEAD" yes=""
   while [ $# -gt 0 ]; do
     case "$1" in
